@@ -15,6 +15,7 @@ import type {
 import {
   AU_IN_LY,
   KM_IN_AU,
+  REAL_TIME_DAYS_PER_SEC,
   SOLAR_RADIUS_KM,
   getExoticRenderRadiusLy,
   getObjectRadiusAu,
@@ -23,6 +24,7 @@ import {
 import {
   computeHabitableZoneAu,
   computeKeplerianState3D,
+  computeLunarState3D,
   coordsToThree,
   galacticToThree,
   sampleKeplerianOrbit3D,
@@ -31,7 +33,6 @@ import {
 import {
   createAccretionDiskMaterial,
   createAtmosphereMaterial,
-  createCosmicWarpSkyMaterial,
   createCoronaHaloMaterial,
   createCosmicPointMaterial,
   createEinsteinLensingRingMaterial,
@@ -46,7 +47,7 @@ import { createCloudDeckTexture, createPlanetAlbedoTexture } from './proceduralT
 const TAU = Math.PI * 2;
 const CAMERA_K = 3.0;
 const OBSERVABLE_HORIZON_LY = 4.65e10;
-const MIN_LOG_D = -9.6;
+const MIN_LOG_D = -10.2;
 const MAX_LOG_D = 11.2;
 const PIXEL_RADIUS_FACTOR = 0.5 / Math.tan(THREE.MathUtils.degToRad(21));
 
@@ -109,6 +110,7 @@ export interface EngineCallbacks {
   onSelectObject: (id: string) => void;
   onTelemetry: (tick: EngineTelemetryTick) => void;
   onContextLost?: (lost: boolean) => void;
+  onEnterEarthSurface?: () => void;
 }
 
 interface ScaleLayer {
@@ -275,6 +277,16 @@ export class UniverseEngine {
   // Interactive camera & simulation state
   public logD = -3.0;
   private targetLogD: number | null = null;
+  private focusBlend: {
+    startPos: THREE.Vector3;
+    targetId: string;
+    elapsed: number;
+    duration: number;
+  } | null = null;
+  private solarOriginGroup: THREE.Group | null = null;
+  private solarFocusAu = new THREE.Vector3();
+  private lastEarthSurfaceTriggerAt = 0;
+  private earthSurfaceCooldownUntil = 0;
   private flightAnim: {
     startPos: THREE.Vector3;
     targetId: string;
@@ -295,7 +307,7 @@ export class UniverseEngine {
   private twoFingerTapStart = 0;
   private twoFingerMoved = false;
   private wasMultiTouch = false;
-  public timeRateDaysPerSec = 30;
+  public timeRateDaysPerSec = REAL_TIME_DAYS_PER_SEC;
   public journeyActive = false;
   private journeyDir = 1;
   public labelsVisible = true;
@@ -326,16 +338,6 @@ export class UniverseEngine {
   public scaleFactor = 1.0;
   public expansionRate = 2e6;
   public expansionPaused = false;
-  private cosmicWarpSkyMesh: THREE.Mesh | null = null;
-  private cosmicWarpSkyMat: THREE.ShaderMaterial | null = null;
-
-  public setCosmicWarpVisible(visible: boolean): void {
-    if (this.cosmicWarpSkyMesh) this.cosmicWarpSkyMesh.visible = visible;
-  }
-
-  public getCosmicWarpVisible(): boolean {
-    return this.cosmicWarpSkyMesh ? this.cosmicWarpSkyMesh.visible : false;
-  }
 
   public setMotionBlurIntensity(intensity: number): void {
     const clamped = THREE.MathUtils.clamp(intensity, 0, 0.92);
@@ -431,12 +433,6 @@ export class UniverseEngine {
     this.initNavigationRouteOverlay();
     this.initFocalStarAssembly();
 
-    const skyGeo = new THREE.SphereGeometry(35000, 48, 36);
-    this.cosmicWarpSkyMat = createCosmicWarpSkyMaterial();
-    this.cosmicWarpSkyMesh = new THREE.Mesh(skyGeo, this.cosmicWarpSkyMat);
-    this.cosmicWarpSkyMesh.visible = false;
-    this.scene.add(this.cosmicWarpSkyMesh);
-
     this.bindEvents();
     this.handleResize();
 
@@ -455,7 +451,8 @@ export class UniverseEngine {
       AU_IN_LY,
       [-12.0, -11.5, -0.4, 0.3],
       '#34d399',
-      'Observed · 1:1 Physical Scale · 3D Keplerian / N-Body Verlet'
+      'Observed · 1:1 Physical Scale · 3D Keplerian / N-Body Verlet',
+      true
     );
     this.exoLayer = this.createLayer(
       'exo',
@@ -835,6 +832,9 @@ export class UniverseEngine {
     this.solarVisuals = [];
     this.solarOrbitLines = [];
 
+    this.solarOriginGroup = new THREE.Group();
+    this.solarLayer.group.add(this.solarOriginGroup);
+
     const maxAniso = this.renderer.capabilities.getMaxAnisotropy();
 
     // 1. High-Fidelity Animated Sol at Exact 1:1 Physical Scale (R_sol = 696,340 km = 0.004655 AU)
@@ -842,7 +842,7 @@ export class UniverseEngine {
     this.sunTrueRadiusAu = solObj ? getObjectRadiusAu(solObj) : SOLAR_RADIUS_KM * KM_IN_AU;
 
     const sunGroup = new THREE.Group();
-    this.solarLayer.group.add(sunGroup);
+    this.solarOriginGroup.add(sunGroup);
 
     this.sunPhotosphereMat = createStarPhotosphereMaterial('#fff6d1', '#ff7b1c');
     const sunMesh = new THREE.Mesh(this.sharedSphereGeo, this.sunPhotosphereMat);
@@ -887,14 +887,14 @@ export class UniverseEngine {
     });
     this.habitableZoneRing = new THREE.Mesh(hzGeo, hzMat);
     this.habitableZoneRing.rotation.x = -Math.PI / 2;
-    this.solarLayer.group.add(this.habitableZoneRing);
+    this.solarOriginGroup.add(this.habitableZoneRing);
     this.solarLayer.opacityCallbacks.push((op) => {
       hzMat.opacity = this.gridVisible ? op * 0.075 : 0;
     });
 
     // 3. Ecliptic Polar Calibration Grid (1, 5, 10, 20, 30, 40 AU)
     this.eclipticGridGroup = new THREE.Group();
-    this.solarLayer.group.add(this.eclipticGridGroup);
+    this.solarOriginGroup.add(this.eclipticGridGroup);
     [1, 5, 10, 20, 30, 40].forEach((r) => {
       this.addOrbitLine(this.solarLayer, createCirclePoints(r, 0, 128), 0x1e293b, 0.35, this.eclipticGridGroup!);
     });
@@ -924,7 +924,7 @@ export class UniverseEngine {
       const orbitPts = sampleKeplerianOrbit3D(obj.orbit, isMinor ? 96 : 160).map(([x, y, z]) => new THREE.Vector3(x, y, z));
       const orbitColor = isMinor ? 0x64748b : 0x3b4d6e;
       const orbitOp = isMinor ? (minorBodyOrbitCount > 24 ? 0.16 : 0.34) : 0.62;
-      this.addOrbitLine(this.solarLayer, orbitPts, orbitColor, orbitOp, undefined, this.solarOrbitLines);
+      this.addOrbitLine(this.solarLayer, orbitPts, orbitColor, orbitOp, this.solarOriginGroup!, this.solarOrbitLines);
 
       // Composite Multi-Part 3D Planetary Assembly
       const meshGroup = new THREE.Group();
@@ -1042,7 +1042,9 @@ export class UniverseEngine {
         bodyGroup,
         obj.name,
         0,
-        Math.max(obj.orbit.semiMajorAxisAu * AU_IN_LY * 12, 5e-5),
+        isMinor
+          ? Math.max(obj.orbit.semiMajorAxisAu * AU_IN_LY * 12, 5e-5)
+          : Math.max(obj.orbit.semiMajorAxisAu * AU_IN_LY * 90, 3.2e-3),
         obj.category === 'minor_body'
       );
 
@@ -1094,10 +1096,12 @@ export class UniverseEngine {
 
     // 5. Orbital Velocity Vector Overlay (LineSegments updated per frame)
     const vecPos = new Float32Array(Math.max(1, heliocentricBodies.length) * 6);
+    const vecCol = new Float32Array(Math.max(1, heliocentricBodies.length) * 6);
     const vecGeo = new THREE.BufferGeometry();
     vecGeo.setAttribute('position', new THREE.BufferAttribute(vecPos, 3));
+    vecGeo.setAttribute('color', new THREE.BufferAttribute(vecCol, 3));
     const vecMat = new THREE.LineBasicMaterial({
-      color: 0x38bdf8,
+      vertexColors: true,
       transparent: true,
       opacity: 0.85,
       depthTest: false,
@@ -1105,7 +1109,7 @@ export class UniverseEngine {
     this.velocityVectorsLine = new THREE.LineSegments(vecGeo, vecMat);
     this.velocityVectorsLine.frustumCulled = false;
     this.velocityVectorsLine.visible = this.vectorsVisible;
-    this.solarLayer.group.add(this.velocityVectorsLine);
+    this.solarOriginGroup.add(this.velocityVectorsLine);
     this.solarLayer.opacityCallbacks.push((op) => {
       vecMat.opacity = op * 0.85;
     });
@@ -1128,13 +1132,13 @@ export class UniverseEngine {
         c.set([k * 0.95, k * 0.9, k * 0.85], i * 3);
         sz[i] = 0.7 + beltRng() * 0.8;
       }
-      this.addPoints(this.solarLayer, p, c, sz, 2.2, undefined, 4.0);
+      this.addPoints(this.solarLayer, p, c, sz, 2.2, this.solarOriginGroup!, 4.0);
     });
 
     // 7. Moving-Sol Galactic Helix Overlay (3D corkscrew planet trails & solar apex streaks)
     this.galacticHelixGroup = new THREE.Group();
     this.galacticHelixGroup.visible = this.galacticHelixActive;
-    this.solarLayer.group.add(this.galacticHelixGroup);
+    this.solarOriginGroup.add(this.galacticHelixGroup);
 
     const helixCandidates = this.solarVisuals.filter(
       (sv) => (sv.obj.category === 'planet' || sv.obj.id === 'sol-pluto') && sv.obj.orbit
@@ -2037,12 +2041,20 @@ export class UniverseEngine {
     this.journeyActive = false;
     this.targetLogD = this.computeIdealTargetLogD(id);
 
-    // Prevent multi-order-of-magnitude focus jumps from stranding the newly selected object off-screen
     this.computeFocusVectorLy(_focusTarget);
     const jumpDist = _focusCurrent.distanceTo(_focusTarget);
     const destD = Math.pow(10, this.targetLogD ?? this.logD);
-    if (jumpDist > destD * 8.0) {
+    if (jumpDist > destD * 4.0) {
+      // Snap cleanly to live target center so moving bodies never lag off-screen during large scale jumps
       _focusCurrent.copy(_focusTarget);
+      this.focusBlend = null;
+    } else {
+      this.focusBlend = {
+        startPos: _focusCurrent.clone(),
+        targetId: id,
+        elapsed: 0,
+        duration: 0.42,
+      };
     }
   }
 
@@ -2063,6 +2075,12 @@ export class UniverseEngine {
 
     if (reducedMotion || jumpDist < destD * 3.0) {
       this.flightAnim = null;
+      this.focusBlend = {
+        startPos: _focusCurrent.clone(),
+        targetId: id,
+        elapsed: 0,
+        duration: 0.35,
+      };
       this.targetLogD = endLogD;
       return;
     }
@@ -2077,6 +2095,7 @@ export class UniverseEngine {
     const duration = THREE.MathUtils.clamp(1.6 + span * 0.08, 1.8, 3.0);
 
     this.targetLogD = null;
+    this.focusBlend = null;
     this.flightAnim = {
       startPos: _focusCurrent.clone(),
       targetId: id,
@@ -2088,10 +2107,45 @@ export class UniverseEngine {
     };
   }
 
+  private maybeTriggerEarthSurface(): void {
+    if (this.focusedId !== 'sol-earth') return;
+    const now = performance.now();
+    if (now < this.earthSurfaceCooldownUntil || now - this.lastEarthSurfaceTriggerAt < 1500) {
+      return;
+    }
+    this.lastEarthSurfaceTriggerAt = now;
+    this.callbacks.onEnterEarthSurface?.();
+  }
+
+  public enterEarthSurface(): void {
+    this.focusedId = 'sol-earth';
+    this.lastEarthSurfaceTriggerAt = performance.now();
+    this.callbacks.onEnterEarthSurface?.();
+  }
+
+  public exitEarthSurface(): void {
+    const now = performance.now();
+    this.earthSurfaceCooldownUntil = now + 1800;
+    this.lastEarthSurfaceTriggerAt = now;
+    this.focusedId = 'sol-earth';
+    this.flightAnim = null;
+    this.focusBlend = null;
+    this.computeFocusVectorLy(_focusTarget);
+    _focusCurrent.copy(_focusTarget);
+    const minSafe = this.getMinSafeLogD('sol-earth');
+    this.logD = Math.max(minSafe + 0.55, -8.05);
+    this.targetLogD = Math.max(minSafe + 0.48, -8.15);
+  }
+
   public setLogScale(val: number): void {
     this.flightAnim = null;
     this.targetLogD = null;
-    this.logD = THREE.MathUtils.clamp(val, this.getMinSafeLogD(), MAX_LOG_D);
+    const minSafe = this.getMinSafeLogD();
+    this.logD = THREE.MathUtils.clamp(val, minSafe, MAX_LOG_D);
+    if (this.focusedId === 'sol-earth' && val <= minSafe + 0.015) {
+      this.logD = minSafe;
+      this.maybeTriggerEarthSurface();
+    }
   }
 
   public setSolverMode(mode: PhysicsSolverMode): void {
@@ -2110,8 +2164,18 @@ export class UniverseEngine {
     this.physics.relativity1PN = enabled;
   }
 
-  public resetPhysicsEpoch(): void {
-    this.physics.resetAtEpoch(0);
+  public resetPhysicsEpoch(timeYears?: number): void {
+    if (typeof timeYears === 'number') {
+      this.physics.resetAtEpoch(timeYears);
+    } else {
+      this.physics.resetToLiveEpoch();
+    }
+    this.scaleFactor = 1.0;
+  }
+
+  public resetToLiveEpoch(): void {
+    this.physics.resetToLiveEpoch();
+    this.scaleFactor = 1.0;
   }
 
   public setGridVisible(v: boolean): void {
@@ -2206,7 +2270,7 @@ export class UniverseEngine {
         this.twoFingerTapStart = 0;
       }
 
-      // Single-finger double tap -> smoothly zoom in 1.4 orders of magnitude
+      // Single-finger double tap or direct canvas click-to-select body
       if (
         this.pointers.size === 0 &&
         !this.wasMultiTouch &&
@@ -2215,11 +2279,40 @@ export class UniverseEngine {
       ) {
         const distFromLast = Math.hypot(e.clientX - this.lastTapPos[0], e.clientY - this.lastTapPos[1]);
         if (now - this.lastTapTime < 320 && distFromLast < 44) {
-          this.targetLogD = THREE.MathUtils.clamp(this.logD - 1.4, this.getMinSafeLogD(), MAX_LOG_D);
+          const minSafe = this.getMinSafeLogD();
+          const next = this.logD - 1.4;
+          if (this.focusedId === 'sol-earth' && this.logD <= minSafe + 0.08) {
+            this.logD = minSafe;
+            this.maybeTriggerEarthSurface();
+          } else {
+            this.targetLogD = THREE.MathUtils.clamp(next, minSafe, MAX_LOG_D);
+          }
           this.lastTapTime = 0;
         } else {
           this.lastTapTime = now;
           this.lastTapPos = [e.clientX, e.clientY];
+          // Check if user clicked directly on a visible projected celestial object
+          const rect = cv.getBoundingClientRect();
+          const px = e.clientX - rect.left;
+          const py = e.clientY - rect.top;
+          let bestId: string | null = null;
+          let bestDist = 26;
+          for (let i = 0; i < this.labels.length; i++) {
+            const lb = this.labels[i];
+            if (lb.el.style.display === 'none') continue;
+            lb.anchor.getWorldPosition(_tmpVec).project(this.camera);
+            if (_tmpVec.z >= 1) continue;
+            const sx = (_tmpVec.x * 0.5 + 0.5) * this.width;
+            const sy = (-_tmpVec.y * 0.5 + 0.5) * this.height;
+            const dPx = Math.hypot(px - sx, py - sy);
+            if (dPx < bestDist) {
+              bestDist = dPx;
+              bestId = lb.id;
+            }
+          }
+          if (bestId && bestId !== this.focusedId) {
+            this.callbacks.onSelectObject(bestId);
+          }
         }
       }
 
@@ -2255,7 +2348,12 @@ export class UniverseEngine {
           if (prevDist > 12 && nextDist > 12) {
             // Smooth proportional logarithmic pinch zoom
             const scaleDelta = Math.log10(nextDist / prevDist) * 2.15;
-            this.logD = THREE.MathUtils.clamp(this.logD - scaleDelta, this.getMinSafeLogD(), MAX_LOG_D);
+            const minSafe = this.getMinSafeLogD();
+            const rawLogD = this.logD - scaleDelta;
+            this.logD = THREE.MathUtils.clamp(rawLogD, minSafe, MAX_LOG_D);
+            if (this.focusedId === 'sol-earth' && scaleDelta > 0 && rawLogD <= minSafe + 0.015) {
+              this.maybeTriggerEarthSurface();
+            }
           }
           // Gentle two-finger midpoint orbit
           this.targetYaw += dx * 0.0022;
@@ -2282,7 +2380,12 @@ export class UniverseEngine {
       e.preventDefault();
       this.flightAnim = null;
       this.targetLogD = null;
-      this.logD = THREE.MathUtils.clamp(this.logD + e.deltaY * 0.00145, this.getMinSafeLogD(), MAX_LOG_D);
+      const minSafe = this.getMinSafeLogD();
+      const rawLogD = this.logD + e.deltaY * 0.00145;
+      this.logD = THREE.MathUtils.clamp(rawLogD, minSafe, MAX_LOG_D);
+      if (this.focusedId === 'sol-earth' && e.deltaY < 0 && rawLogD <= minSafe + 0.015) {
+        this.maybeTriggerEarthSurface();
+      }
     };
     const onContextLost = (e: Event) => {
       e.preventDefault();
@@ -2373,19 +2476,25 @@ export class UniverseEngine {
     const dtYears = (dt * this.timeRateDaysPerSec) / 365.25;
     this.physics.step(dtYears);
     const simYears = this.physics.getDiagnostics().simTimeYears;
+    const isRealTimeOrPaused = Math.abs(this.timeRateDaysPerSec) <= 0.001;
 
-    // 1b. Cosmological Expansion Integration (FLRW scale factor a(t))
-    const expansionDtYears = (dt * (this.timeRateDaysPerSec / 365.25)) * (this.expansionPaused ? 0 : this.expansionRate);
+    // 1b. Cosmological Expansion Integration (FLRW scale factor a(t)):
+    // In Real-Time (1s/s), expand strictly at 1:1 physical Hubble time; at fast presets scale by expansionRate.
+    const expansionDtYears = this.expansionPaused
+      ? 0
+      : isRealTimeOrPaused
+      ? dtYears
+      : dtYears * this.expansionRate * 0.001;
     if (expansionDtYears > 0) {
       const H0 = 6.89e-11; // per year
       const omegaM = 0.315;
       const omegaLambda = 0.685;
-      const da = H0 * this.scaleFactor * Math.sqrt(omegaM / (this.scaleFactor * this.scaleFactor * this.scaleFactor) + omegaLambda) * expansionDtYears;
+      const da =
+        H0 *
+        this.scaleFactor *
+        Math.sqrt(omegaM / (this.scaleFactor * this.scaleFactor * this.scaleFactor) + omegaLambda) *
+        expansionDtYears;
       this.scaleFactor = Math.min(8.0, Math.max(0.05, this.scaleFactor + da));
-    }
-    if (this.cosmicWarpSkyMesh && this.cosmicWarpSkyMesh.visible && this.cosmicWarpSkyMat) {
-      this.cosmicWarpSkyMat.uniforms.uTime.value = this.shaderTime;
-      this.cosmicWarpSkyMat.uniforms.uScaleFactor.value = this.scaleFactor;
     }
 
     // 2. Camera Scale & Rotation Damping (enforce dynamic per-body safe zoom perimeter)
@@ -2445,23 +2554,40 @@ export class UniverseEngine {
     const viewAu = D / AU_IN_LY;
     const pxScale = (PIXEL_RADIUS_FACTOR * this.height) / Math.max(viewAu, 1e-12);
 
-    // 3. Update Focus Lerp / Active 3D Flight & World Orientation
+    // 3. Exact Live Target Focus Lock (zero velocity lag on orbiting planets/moons) & World Orientation
     this.computeFocusVectorLy(_focusTarget);
     if (this.flightAnim && flightT !== null) {
       _focusCurrent.lerpVectors(this.flightAnim.startPos, _focusTarget, flightT);
+    } else if (this.focusBlend && this.focusBlend.targetId === this.focusedId) {
+      this.focusBlend.elapsed += dt;
+      const u = Math.min(1, this.focusBlend.elapsed / this.focusBlend.duration);
+      const s = u * u * (3 - 2 * u);
+      _focusCurrent.lerpVectors(this.focusBlend.startPos, _focusTarget, s);
+      if (u >= 1) {
+        _focusCurrent.copy(_focusTarget);
+        this.focusBlend = null;
+      }
     } else {
-      _focusCurrent.lerp(_focusTarget, 1 - Math.exp(-5.0 * dt));
+      _focusCurrent.copy(_focusTarget);
+      this.focusBlend = null;
     }
     this.world.rotation.set(this.pitch, this.yaw, 0, 'XYZ');
 
     const off = -CAMERA_K / D;
+    this.solarFocusAu.copy(_focusCurrent).divideScalar(AU_IN_LY);
 
     // 4. Scale & Fade All Cosmic Layers
     for (const L of this.layers) {
       const op = fadeRange(this.logD, L.range);
       L.opacity = op;
       L.group.visible = op > 0.0005;
-      if (!L.free && L.group.visible) {
+      if (L.id === 'solar' && L.group.visible) {
+        L.group.scale.setScalar((AU_IN_LY / D) * CAMERA_K);
+        L.group.position.set(0, 0, 0);
+        if (this.solarOriginGroup) {
+          this.solarOriginGroup.position.set(-this.solarFocusAu.x, -this.solarFocusAu.y, -this.solarFocusAu.z);
+        }
+      } else if (!L.free && L.group.visible) {
         L.group.scale.setScalar((L.unit / D) * CAMERA_K);
         L.group.position.copy(_focusCurrent).multiplyScalar(off);
       }
@@ -2483,41 +2609,65 @@ export class UniverseEngine {
       this.sunBeaconMat.uniforms.uOpacity.value = solarOp * solBeaconFade;
     }
 
-    // 6. Update Sol System Bodies, Moons, Beacon Crossfade & Velocity Vectors
+    // 6. Update Sol System Bodies (local-offset relative to solarFocusAu for zero Float32 jitter), Moons, & Velocity Vectors
     const vecAttr = this.velocityVectorsLine?.geometry.getAttribute('position') as THREE.BufferAttribute | undefined;
+    const fx = this.solarFocusAu.x;
+    const fy = this.solarFocusAu.y;
+    const fz = this.solarFocusAu.z;
+    const simDays = simYears * 365.25;
 
     for (let i = 0; i < this.solarVisuals.length; i++) {
       const sv = this.solarVisuals[i];
       const { pos, vel } = this.physics.getBodyStateAu(sv.obj);
-      sv.group.position.set(pos[0], pos[1], pos[2]);
+      sv.group.position.set(pos[0] - fx, pos[1] - fy, pos[2] - fz);
 
-      // True 1:1 physical scale is fixed on sv.meshGroup; rotate surface & cloud deck smoothly
-      sv.meshGroup.rotation.y += dt * 0.35;
-      if (sv.cloudMesh) sv.cloudMesh.rotation.y += dt * 0.12;
+      // Physical sidereal rotation aligned to simulation time (GMST for Earth; capped cleanly at extreme warps)
+      if (sv.obj.id === 'sol-earth') {
+        const gmstRad = 4.8949612127 + 6.30038809898489 * simDays;
+        sv.meshGroup.rotation.y = isRealTimeOrPaused || this.timeRateDaysPerSec <= 1 ? gmstRad : sv.meshGroup.rotation.y + dt * 0.4;
+      } else {
+        const spinStep = Math.abs(this.timeRateDaysPerSec) <= 1 ? dt * this.timeRateDaysPerSec * 4.5 : dt * 0.35;
+        sv.meshGroup.rotation.y += spinStep;
+      }
+      if (sv.cloudMesh) {
+        const cloudStep = isRealTimeOrPaused ? dt * 0.0012 : dt * 0.1;
+        sv.cloudMesh.rotation.y += cloudStep;
+      }
 
       // Crossfade Airy-disk beacon out once the true 1:1 planetary globe resolves on screen
       const bodyPx = sv.trueRadiusAu * pxScale;
       sv.beaconMat.uniforms.uOpacity.value = solarOp * (1 - THREE.MathUtils.smoothstep(bodyPx, 3.0, 8.0));
 
-      // Velocity vector arrow
+      // Velocity vector fading tail (points backwards along negative velocity from planet center)
       if (vecAttr && this.vectorsVisible) {
+        const vecColAttr = this.velocityVectorsLine?.geometry.getAttribute('color') as THREE.BufferAttribute | undefined;
         const vScale = Math.min(0.35, Math.max(0.002, viewAu * 0.025));
-        vecAttr.setXYZ(i * 2, pos[0], pos[1], pos[2]);
-        vecAttr.setXYZ(i * 2 + 1, pos[0] + vel[0] * vScale, pos[1] + vel[1] * vScale, pos[2] + vel[2] * vScale);
+        vecAttr.setXYZ(i * 2, pos[0] - vel[0] * vScale, pos[1] - vel[1] * vScale, pos[2] - vel[2] * vScale);
+        vecAttr.setXYZ(i * 2 + 1, pos[0], pos[1], pos[2]);
+
+        if (vecColAttr) {
+          vecColAttr.setXYZ(i * 2, 0.02, 0.08, 0.15);
+          vecColAttr.setXYZ(i * 2 + 1, 0.22, 0.74, 0.97);
+        }
       }
 
       // Moons at exact 1:1 physical scale
       for (const m of sv.moons) {
         if (!m.obj.orbit) continue;
-        const mState = computeKeplerianState3D(m.obj.orbit, simYears, 1e-3);
+        const mState =
+          m.obj.id === 'sol-moon'
+            ? computeLunarState3D(m.obj.orbit, simYears)
+            : computeKeplerianState3D(m.obj.orbit, simYears, 1e-3);
         m.group.position.set(mState.pos[0], mState.pos[1], mState.pos[2]);
-        m.mesh.rotation.y += dt * 0.2;
+        m.mesh.rotation.y = Math.atan2(-mState.pos[2], mState.pos[0]);
         const moonPx = m.trueRadiusAu * pxScale;
         m.beaconMat.uniforms.uOpacity.value = solarOp * (1 - THREE.MathUtils.smoothstep(moonPx, 2.5, 7.5));
       }
     }
     if (vecAttr && this.vectorsVisible) {
       vecAttr.needsUpdate = true;
+      const vecColAttr = this.velocityVectorsLine?.geometry.getAttribute('color') as THREE.BufferAttribute | undefined;
+      if (vecColAttr) vecColAttr.needsUpdate = true;
     }
 
     // 6b. Update Moving-Sol Galactic Helix Corkscrew Trails & Solar Apex Streaks

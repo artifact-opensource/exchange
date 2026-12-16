@@ -1,4 +1,5 @@
 import React, { useState, useCallback } from 'react';
+import ReactMarkdown from 'react-markdown';
 import { X, ExternalLink, RefreshCw, ArrowLeft, ArrowRight } from 'lucide-react';
 
 interface ResearchBrowserProps {
@@ -126,10 +127,28 @@ export default function ResearchBrowser({
         if (content) {
           return (
             <div className="p-6 overflow-auto h-full">
-              <div className="prose prose-invert prose-sm max-w-none">
-                <pre className="whitespace-pre-wrap text-gray-300 text-sm leading-relaxed font-mono">
+              <div className="max-w-3xl mx-auto text-gray-200 text-sm leading-relaxed space-y-3">
+                <ReactMarkdown
+                  components={{
+                    h1: ({ children }) => <h1 className="text-xl font-bold text-white border-b border-gray-800 pb-2 mt-4 mb-3">{children}</h1>,
+                    h2: ({ children }) => <h2 className="text-base font-semibold text-white mt-5 mb-2">{children}</h2>,
+                    h3: ({ children }) => <h3 className="text-sm font-semibold text-cyan-300 mt-4 mb-1.5">{children}</h3>,
+                    p: ({ children }) => <p className="my-2.5 text-gray-300 leading-relaxed">{children}</p>,
+                    ul: ({ children }) => <ul className="list-disc pl-5 my-2.5 space-y-1 text-gray-300">{children}</ul>,
+                    ol: ({ children }) => <ol className="list-decimal pl-5 my-2.5 space-y-1 text-gray-300">{children}</ol>,
+                    blockquote: ({ children }) => <blockquote className="border-l-2 border-cyan-500/60 pl-3 py-1 my-3 text-gray-400 italic">{children}</blockquote>,
+                    a: ({ href, children }) => <a href={href} target="_blank" rel="noopener noreferrer" className="text-cyan-400 hover:underline">{children}</a>,
+                    code: ({ className, children }) =>
+                      className ? (
+                        <code className="block font-mono text-xs text-emerald-300 whitespace-pre-wrap">{children}</code>
+                      ) : (
+                        <code className="font-mono text-xs text-cyan-200 bg-gray-800 px-1 py-0.5 rounded">{children}</code>
+                      ),
+                    pre: ({ children }) => <pre className="p-3 rounded-lg bg-black border border-gray-800 overflow-x-auto my-3">{children}</pre>,
+                  }}
+                >
                   {content}
-                </pre>
+                </ReactMarkdown>
               </div>
             </div>
           );

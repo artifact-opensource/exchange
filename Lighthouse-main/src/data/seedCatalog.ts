@@ -2,6 +2,18 @@ import type { CatalogObject } from '../types/astronomy';
 
 const SEED_TIME = '2026-01-01T00:00:00.000Z';
 
+export const J2000_UTC_MS = Date.UTC(2000, 0, 1, 12, 0, 0);
+export const JULIAN_YEAR_MS = 365.25 * 86400 * 1000;
+export const REAL_TIME_DAYS_PER_SEC = 1 / 86400;
+
+export function getYearsSinceJ2000(dateMs: number = Date.now()): number {
+  return (dateMs - J2000_UTC_MS) / JULIAN_YEAR_MS;
+}
+
+export function simYearsToUtcDate(simYears: number): Date {
+  return new Date(J2000_UTC_MS + simYears * JULIAN_YEAR_MS);
+}
+
 export const AU_IN_LY = 1.58125e-5;
 export const KM_IN_AU = 1 / 149597870.7;
 export const EARTH_RADIUS_KM = 6371;
@@ -181,7 +193,7 @@ export function buildSeedCatalog(): CatalogObject[] {
       category: 'planet',
       parentId: 'sol-sun',
       color: '#b5a59a',
-      orbit: { semiMajorAxisAu: 0.387098, eccentricity: 0.20563, periodYears: 0.240846, inclinationDeg: 7.005, ascendingNodeDeg: 48.331, argPeriapsisDeg: 29.124, meanAnomalyRad: 0.0 },
+      orbit: { semiMajorAxisAu: 0.38709927, eccentricity: 0.20563593, periodYears: 0.2408467, inclinationDeg: 7.004979, ascendingNodeDeg: 48.330766, argPeriapsisDeg: 29.12703, meanAnomalyRad: 3.050705 },
       massValue: 0.0553,
       massUnit: 'M_earth',
       radiusValue: 2439.7,
@@ -200,7 +212,7 @@ export function buildSeedCatalog(): CatalogObject[] {
       category: 'planet',
       parentId: 'sol-sun',
       color: '#e8cda0',
-      orbit: { semiMajorAxisAu: 0.723332, eccentricity: 0.006772, periodYears: 0.615198, inclinationDeg: 3.39458, ascendingNodeDeg: 76.68, argPeriapsisDeg: 54.884, meanAnomalyRad: 1.1 },
+      orbit: { semiMajorAxisAu: 0.72333566, eccentricity: 0.00677672, periodYears: 0.61519726, inclinationDeg: 3.394676, ascendingNodeDeg: 76.679843, argPeriapsisDeg: 54.922625, meanAnomalyRad: 0.879238 },
       massValue: 0.815,
       massUnit: 'M_earth',
       radiusValue: 6051.8,
@@ -219,7 +231,7 @@ export function buildSeedCatalog(): CatalogObject[] {
       category: 'planet',
       parentId: 'sol-sun',
       color: '#5aa2ff',
-      orbit: { semiMajorAxisAu: 1.0, eccentricity: 0.0167086, periodYears: 1.0, inclinationDeg: 0.0, ascendingNodeDeg: 0.0, argPeriapsisDeg: 102.937, meanAnomalyRad: 2.2 },
+      orbit: { semiMajorAxisAu: 1.00000261, eccentricity: 0.01671123, periodYears: 1.0000174, inclinationDeg: 0.0, ascendingNodeDeg: 0.0, argPeriapsisDeg: 102.937682, meanAnomalyRad: 6.240021 },
       massValue: 1.0,
       massUnit: 'M_earth',
       radiusValue: 6371,
@@ -238,7 +250,7 @@ export function buildSeedCatalog(): CatalogObject[] {
       category: 'moon',
       parentId: 'sol-earth',
       color: '#cfd4de',
-      orbit: { semiMajorAxisAu: 384400 * KM_IN_AU, eccentricity: 0.0549, periodYears: 27.32166 / 365.25, periodDays: 27.32166, inclinationDeg: 5.145, ascendingNodeDeg: 125.08, argPeriapsisDeg: 318.15, meanAnomalyRad: 0.4 },
+      orbit: { semiMajorAxisAu: 384400 * KM_IN_AU, eccentricity: 0.0549, periodYears: 27.321582 / 365.25, periodDays: 27.321582, inclinationDeg: 5.145, ascendingNodeDeg: 125.04452, argPeriapsisDeg: 318.30873, meanAnomalyRad: 2.355556 },
       massValue: 0.0123,
       massUnit: 'M_earth',
       radiusValue: 1737.4,
@@ -257,7 +269,7 @@ export function buildSeedCatalog(): CatalogObject[] {
       category: 'planet',
       parentId: 'sol-sun',
       color: '#e06a45',
-      orbit: { semiMajorAxisAu: 1.523679, eccentricity: 0.0934, periodYears: 1.88082, inclinationDeg: 1.85, ascendingNodeDeg: 49.558, argPeriapsisDeg: 286.502, meanAnomalyRad: 3.3 },
+      orbit: { semiMajorAxisAu: 1.52371034, eccentricity: 0.0933941, periodYears: 1.8808476, inclinationDeg: 1.849691, ascendingNodeDeg: 49.559539, argPeriapsisDeg: 286.496832, meanAnomalyRad: 0.338423 },
       massValue: 0.107,
       massUnit: 'M_earth',
       radiusValue: 3389.5,
@@ -276,7 +288,7 @@ export function buildSeedCatalog(): CatalogObject[] {
       category: 'planet',
       parentId: 'sol-sun',
       color: '#d9b38c',
-      orbit: { semiMajorAxisAu: 5.2044, eccentricity: 0.0489, periodYears: 11.862, inclinationDeg: 1.303, ascendingNodeDeg: 100.464, argPeriapsisDeg: 273.867, meanAnomalyRad: 4.4 },
+      orbit: { semiMajorAxisAu: 5.202887, eccentricity: 0.04838624, periodYears: 11.862615, inclinationDeg: 1.304397, ascendingNodeDeg: 100.473909, argPeriapsisDeg: 274.254571, meanAnomalyRad: 0.343271 },
       massValue: 317.8,
       massUnit: 'M_earth',
       radiusValue: 69911,
@@ -371,7 +383,7 @@ export function buildSeedCatalog(): CatalogObject[] {
       category: 'planet',
       parentId: 'sol-sun',
       color: '#e6d29a',
-      orbit: { semiMajorAxisAu: 9.5826, eccentricity: 0.0565, periodYears: 29.4571, inclinationDeg: 2.485, ascendingNodeDeg: 113.665, argPeriapsisDeg: 339.392, meanAnomalyRad: 5.5 },
+      orbit: { semiMajorAxisAu: 9.53667594, eccentricity: 0.05386179, periodYears: 29.447498, inclinationDeg: 2.485992, ascendingNodeDeg: 113.662424, argPeriapsisDeg: 338.936454, meanAnomalyRad: 5.538896 },
       massValue: 95.16,
       massUnit: 'M_earth',
       radiusValue: 58232,
@@ -410,7 +422,7 @@ export function buildSeedCatalog(): CatalogObject[] {
       category: 'planet',
       parentId: 'sol-sun',
       color: '#8fe0e6',
-      orbit: { semiMajorAxisAu: 19.2184, eccentricity: 0.04717, periodYears: 84.0205, inclinationDeg: 0.773, ascendingNodeDeg: 74.006, argPeriapsisDeg: 96.998, meanAnomalyRad: 0.6 },
+      orbit: { semiMajorAxisAu: 19.18916464, eccentricity: 0.04725744, periodYears: 84.016846, inclinationDeg: 0.772638, ascendingNodeDeg: 74.016925, argPeriapsisDeg: 96.937351, meanAnomalyRad: 2.483321 },
       massValue: 14.54,
       massUnit: 'M_earth',
       radiusValue: 25362,
@@ -430,7 +442,7 @@ export function buildSeedCatalog(): CatalogObject[] {
       category: 'planet',
       parentId: 'sol-sun',
       color: '#5a7cff',
-      orbit: { semiMajorAxisAu: 30.11, eccentricity: 0.008678, periodYears: 164.8, inclinationDeg: 1.77, ascendingNodeDeg: 131.784, argPeriapsisDeg: 276.336, meanAnomalyRad: 1.9 },
+      orbit: { semiMajorAxisAu: 30.06992276, eccentricity: 0.00859048, periodYears: 164.79132, inclinationDeg: 1.770043, ascendingNodeDeg: 131.784226, argPeriapsisDeg: 273.180536, meanAnomalyRad: 4.536376 },
       massValue: 17.15,
       massUnit: 'M_earth',
       radiusValue: 24622,
@@ -449,7 +461,7 @@ export function buildSeedCatalog(): CatalogObject[] {
       category: 'dwarf_planet',
       parentId: 'sol-sun',
       color: '#c9b7a3',
-      orbit: { semiMajorAxisAu: 39.482, eccentricity: 0.2488, periodYears: 247.94, inclinationDeg: 17.16, ascendingNodeDeg: 110.299, argPeriapsisDeg: 113.834, meanAnomalyRad: 3.1 },
+      orbit: { semiMajorAxisAu: 39.571267, eccentricity: 0.2494485, periodYears: 248.9255, inclinationDeg: 17.235653, ascendingNodeDeg: 110.03994, argPeriapsisDeg: 115.17867, meanAnomalyRad: 0.246853 },
       massValue: 0.00218,
       massUnit: 'M_earth',
       radiusValue: 1188.3,

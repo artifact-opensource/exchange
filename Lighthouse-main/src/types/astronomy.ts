@@ -299,6 +299,7 @@ export interface SystemPhysicsDiagnostics {
   energyDriftPct: number;
   jupiterMassMultiplier: number;
   relativity1PN: boolean;
+  mercury1PNRateArcsecCy: number;
   bodyCount: number;
 }
 

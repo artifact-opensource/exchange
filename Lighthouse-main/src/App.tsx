@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
   AgentFocusDomain,
   CatalogObject,
@@ -13,7 +13,7 @@ import type {
   SimilarityMode,
   VectorRecord,
 } from './types/astronomy';
-import { buildSeedCatalog } from './data/seedCatalog';
+import { buildSeedCatalog, REAL_TIME_DAYS_PER_SEC } from './data/seedCatalog';
 import { UniverseEngine, type EngineTelemetryTick } from './engine/UniverseEngine';
 import { IndexedDbRagStore, ragStore } from './rag/indexedDbStore';
 import {
@@ -26,6 +26,8 @@ import { planStarTravel } from './rag/starTravel';
 import { ObservatoryHud, type WorkbenchTab } from './components/ObservatoryHud';
 import { BottomControlDock } from './components/BottomControlDock';
 import { WorkbenchDrawer } from './components/WorkbenchDrawer';
+
+const EarthStreetViewer = lazy(() => import('./components/EarthStreetViewer'));
 
 export default function App({ onScrollToOverview }: { onScrollToOverview?: () => void } = {}) {
   const canvasMountRef = useRef<HTMLDivElement | null>(null);
@@ -52,7 +54,7 @@ export default function App({ onScrollToOverview }: { onScrollToOverview?: () =>
   const [focusedId, setFocusedId] = useState<string>('sol-sun');
   const [telemetry, setTelemetry] = useState<EngineTelemetryTick | null>(null);
   const [logD, setLogD] = useState<number>(-3.0);
-  const [timeRate, setTimeRate] = useState<number>(30);
+  const [timeRate, setTimeRate] = useState<number>(REAL_TIME_DAYS_PER_SEC);
   const [solverMode, setSolverMode] = useState<PhysicsSolverMode>('kepler3d');
   const [jupiterMassMult, setJupiterMassMult] = useState<number>(1.0);
   const [relativity1PN, setRelativity1PN] = useState<boolean>(true);
@@ -68,9 +70,9 @@ export default function App({ onScrollToOverview }: { onScrollToOverview?: () =>
   const [scaleFactor, setScaleFactor] = useState<number>(1.0);
   const [expansionRate, setExpansionRate] = useState<number>(2e6);
   const [expansionPaused, setExpansionPaused] = useState<boolean>(false);
-  const [cosmicWarpVisible, setCosmicWarpVisible] = useState<boolean>(false);
   const [motionBlur, setMotionBlur] = useState<number>(0.0);
   const [galacticHelixActive, setGalacticHelixActive] = useState<boolean>(false);
+  const [earthSurfaceOpen, setEarthSurfaceOpen] = useState<boolean>(false);
 
   useEffect(() => {
     const timer = setInterval(() => {
@@ -123,13 +125,15 @@ export default function App({ onScrollToOverview }: { onScrollToOverview?: () =>
   const focusedObjectRef = useRef(focusedObject);
   focusedObjectRef.current = focusedObject;
 
+  const canAccessDocs = false;
+
   const handleSelectTab = useCallback((tab: WorkbenchTab) => {
-    if (tab === 'docs' && !import.meta.env.DEV) {
+    if (tab === 'docs' && !canAccessDocs) {
       setActiveTab(null);
       return;
     }
     setActiveTab(tab);
-  }, []);
+  }, [canAccessDocs]);
 
   const dbStats = useMemo(
     () => IndexedDbRagStore.computeStats(catalog, vectors, dossiers),
@@ -173,6 +177,7 @@ export default function App({ onScrollToOverview }: { onScrollToOverview?: () =>
         setLogD(tick.logD);
       },
       onContextLost: (lost) => setContextLost(lost),
+      onEnterEarthSurface: () => setEarthSurfaceOpen(true),
     });
 
     engineRef.current = engine;
@@ -560,7 +565,7 @@ export default function App({ onScrollToOverview }: { onScrollToOverview?: () =>
         return !rec?.semanticVector || rec.semanticVector.length === 0;
       });
       if (pending.length === 0) {
-        setIndexingProgress('All catalog entries already carry Gemini semantic embeddings in IndexedDB.');
+        setIndexingProgress('All catalog entries are already indexed.');
         return;
       }
 
@@ -570,7 +575,7 @@ export default function App({ onScrollToOverview }: { onScrollToOverview?: () =>
 
       for (let i = 0; i < pending.length; i += batchSize) {
         const batch = pending.slice(i, i + batchSize);
-        setIndexingProgress(`Embedding ${done}/${pending.length} records via gemini-embedding-2...`);
+        setIndexingProgress(`Indexing ${done}/${pending.length} catalog records...`);
         const res = await fetch('/api/rag/embed', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -605,7 +610,7 @@ export default function App({ onScrollToOverview }: { onScrollToOverview?: () =>
         done += batch.length;
       }
 
-      setIndexingProgress(`Indexed ${done} catalog entries into IndexedDB.`);
+      setIndexingProgress(`Indexed ${done} catalog entries into archive.`);
     } catch (err) {
       setRagError(err instanceof Error ? err.message : 'Failed to embed catalog records.');
       setIndexingProgress(null);
@@ -897,16 +902,35 @@ export default function App({ onScrollToOverview }: { onScrollToOverview?: () =>
       {/* Projected 3D Interactive Semantic Labels Layer */}
       <div ref={labelHostRef} className="absolute inset-0 pointer-events-none overflow-hidden z-10" />
 
-      {/* Graceful WebGL Context Loss Fallback */}
+      {/* Graceful Graphics Context Fallback */}
       {contextLost && (
         <div className="absolute inset-0 z-50 flex items-center justify-center bg-[#030303]/95 text-white/90 p-6">
           <div className="max-w-md border border-white/10 bg-[#030303] rounded-lg p-5 space-y-2 text-center">
-            <h2 className="text-base font-semibold">WebGL Context Interrupted</h2>
+            <h2 className="text-base font-semibold">3D Viewport Interrupted</h2>
             <p className="text-xs text-white/50">
-              The graphics driver reset the 3D context. Reload the page to restore the real-time cosmic simulation.
+              The graphics driver reset the 3D scene. Reload the page to restore the live observatory.
             </p>
           </div>
         </div>
+      )}
+
+      {/* Lazy-Loaded Interactive 3D Earth Topographic Globe & 360° Street View */}
+      {earthSurfaceOpen && (
+        <Suspense
+          fallback={
+            <div className="fixed inset-0 z-[190] bg-[#030303] flex flex-col items-center justify-center gap-3 text-slate-300 text-xs font-mono">
+              <div className="w-8 h-8 rounded-full border-2 border-emerald-400/30 border-t-emerald-400 animate-spin" />
+              <span>Entering Earth Orbital Descent &amp; Terrain Survey...</span>
+            </div>
+          }
+        >
+          <EarthStreetViewer
+            onBackToSpace={() => {
+              setEarthSurfaceOpen(false);
+              engineRef.current?.exitEarthSurface();
+            }}
+          />
+        </Suspense>
       )}
 
       {/* Minimal Top-Left Observatory HUD & Top-Right Workbench Launchers */}
@@ -915,8 +939,15 @@ export default function App({ onScrollToOverview }: { onScrollToOverview?: () =>
         catalogCount={catalog.length}
         activeTab={activeTab}
         onSelectTab={handleSelectTab}
+        focusedId={focusedId}
         focusedName={focusedObject?.name || 'Sol'}
+        timeRate={timeRate}
+        canAccessDocs={canAccessDocs}
         onScrollToOverview={onScrollToOverview}
+        onEnterEarthSurface={() => {
+          engineRef.current?.enterEarthSurface();
+          setEarthSurfaceOpen(true);
+        }}
       />
 
       {/* On-Demand Right-Hand Observatory Knowledge Drawer */}
@@ -978,6 +1009,7 @@ export default function App({ onScrollToOverview }: { onScrollToOverview?: () =>
         cronError={cronError}
         onUpdateCronConfig={handleUpdateCronConfig}
         onRunCronNow={handleRunCronNow}
+        canAccessDocs={canAccessDocs}
       />
 
       {/* Whisper-Thin Bottom Scrubber & Tucked Simulation Popover */}
@@ -997,6 +1029,13 @@ export default function App({ onScrollToOverview }: { onScrollToOverview?: () =>
         onTimeRateChange={(rate) => {
           setTimeRate(rate);
           if (engineRef.current) engineRef.current.timeRateDaysPerSec = rate;
+        }}
+        onSyncLiveUtc={() => {
+          setTimeRate(REAL_TIME_DAYS_PER_SEC);
+          if (engineRef.current) {
+            engineRef.current.timeRateDaysPerSec = REAL_TIME_DAYS_PER_SEC;
+            engineRef.current.resetToLiveEpoch();
+          }
         }}
         solverMode={solverMode}
         onSolverModeChange={(mode) => {
@@ -1074,14 +1113,6 @@ export default function App({ onScrollToOverview }: { onScrollToOverview?: () =>
             return next;
           });
         }}
-        cosmicWarpVisible={cosmicWarpVisible}
-        onToggleCosmicWarp={() => {
-          setCosmicWarpVisible((v) => {
-            const next = !v;
-            engineRef.current?.setCosmicWarpVisible(next);
-            return next;
-          });
-        }}
         motionBlur={motionBlur}
         onMotionBlurChange={(val) => {
           setMotionBlur(val);
@@ -1094,6 +1125,10 @@ export default function App({ onScrollToOverview }: { onScrollToOverview?: () =>
             engineRef.current?.setGalacticHelixActive(next);
             return next;
           });
+        }}
+        onEnterEarthSurface={() => {
+          engineRef.current?.enterEarthSurface();
+          setEarthSurfaceOpen(true);
         }}
       />
     </div>

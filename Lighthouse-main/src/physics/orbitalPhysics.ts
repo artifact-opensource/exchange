@@ -6,7 +6,7 @@ import type {
   PhysicsSolverMode,
   SystemPhysicsDiagnostics,
 } from '../types/astronomy';
-import { AU_IN_LY } from '../data/seedCatalog';
+import { AU_IN_LY, getYearsSinceJ2000 } from '../data/seedCatalog';
 
 const DEG2RAD = Math.PI / 180;
 const TAU = Math.PI * 2;
@@ -16,6 +16,10 @@ export const GM_SUN = 4 * Math.PI * Math.PI;
 const C_AU_YR = 63241.077;
 /** Conversion from AU/yr to km/s */
 export const AU_YR_TO_KM_S = 4.74047;
+/** Mean obliquity of the ecliptic at J2000.0 (IAU 2006) */
+const OBLIQUITY_J2000_RAD = 23.4392911111 * DEG2RAD;
+const COS_EPS = Math.cos(OBLIQUITY_J2000_RAD);
+const SIN_EPS = Math.sin(OBLIQUITY_J2000_RAD);
 
 /** Galactic-to-equatorial rotation matrix (J2000) */
 const GAL_MATRIX: ReadonlyArray<[number, number, number]> = [
@@ -24,28 +28,46 @@ const GAL_MATRIX: ReadonlyArray<[number, number, number]> = [
   [-0.4838350155, 0.7469822445, 0.4559837762],
 ];
 
-/** Convert Galactic Cartesian (ly) to Three.js right-handed world space (ly) */
+/** Rotates J2000 Equatorial Cartesian (x, y, z) -> J2000 Ecliptic Three.js world space [X_ecl, +Z_ecl, -Y_ecl] */
+function equatorialCartesianToThreeEcliptic(ex: number, ey: number, ez: number): [number, number, number] {
+  const xEcl = ex;
+  const yEcl = ey * COS_EPS + ez * SIN_EPS;
+  const zEcl = -ey * SIN_EPS + ez * COS_EPS;
+  return [xEcl, zEcl, -yEcl];
+}
+
+/** Convert Galactic Cartesian (ly) to unified J2000 Ecliptic Three.js world space (ly) */
 export function galacticToThree(x: number, y: number, z: number): [number, number, number] {
   const e0 = GAL_MATRIX[0][0] * x + GAL_MATRIX[0][1] * y + GAL_MATRIX[0][2] * z;
   const e1 = GAL_MATRIX[1][0] * x + GAL_MATRIX[1][1] * y + GAL_MATRIX[1][2] * z;
   const e2 = GAL_MATRIX[2][0] * x + GAL_MATRIX[2][1] * y + GAL_MATRIX[2][2] * z;
-  return [e0, e2, -e1];
+  return equatorialCartesianToThreeEcliptic(e0, e1, e2);
 }
 
-/** Convert Equatorial (RA hours, Dec deg, Distance ly) to Three.js world space (ly) */
+/** Convert Equatorial (RA hours, Dec deg, Distance ly) to unified J2000 Ecliptic Three.js world space (ly) */
 export function equatorialToThree(raHours: number, decDeg: number, distanceLy: number): [number, number, number] {
   const alpha = raHours * 15 * DEG2RAD;
   const delta = decDeg * DEG2RAD;
   const cosD = Math.cos(delta);
-  return [
-    distanceLy * cosD * Math.cos(alpha),
-    distanceLy * Math.sin(delta),
-    -distanceLy * cosD * Math.sin(alpha),
-  ];
+  const ex = distanceLy * cosD * Math.cos(alpha);
+  const ey = distanceLy * cosD * Math.sin(alpha);
+  const ez = distanceLy * Math.sin(delta);
+  return equatorialCartesianToThreeEcliptic(ex, ey, ez);
 }
 
 export function coordsToThree(coords: EquatorialCoords): [number, number, number] {
   return equatorialToThree(coords.raHours, coords.decDeg, coords.distanceLy);
+}
+
+/** Analytical 1PN General Relativistic perihelion advance rate in arcsec/century */
+export function compute1PNPrecessionArcsecPerCy(orbit: OrbitalElements, centralMassSolar = 1): number {
+  const a = Math.max(orbit.semiMajorAxisAu, 1e-6);
+  const e = Math.min(Math.max(orbit.eccentricity, 0), 0.98);
+  const period = orbit.periodYears > 0 ? orbit.periodYears : Math.sqrt((a * a * a) / Math.max(centralMassSolar, 1e-6));
+  const mu = GM_SUN * centralMassSolar;
+  const radPerOrbit = (6 * Math.PI * mu) / (C_AU_YR * C_AU_YR * a * (1 - e * e));
+  const radPerCentury = radPerOrbit * (100 / period);
+  return radPerCentury * (180 / Math.PI) * 3600;
 }
 
 /** High-precision Newton-Raphson solver for Kepler's Equation M = E - e*sin(E) */
@@ -70,7 +92,8 @@ export function solveEccentricAnomaly(meanAnomaly: number, eccentricity: number)
 export function computeKeplerianState3D(
   orbit: OrbitalElements,
   timeYears: number,
-  centralMassSolar = 1
+  centralMassSolar = 1,
+  includeSecular1PN = false
 ): { pos: [number, number, number]; vel: [number, number, number] } {
   const a = Math.max(orbit.semiMajorAxisAu, 1e-6);
   const e = Math.min(Math.max(orbit.eccentricity, 0), 0.98);
@@ -93,10 +116,15 @@ export function computeKeplerianState3D(
   const vxp = -vFactor * sinE;
   const vyp = vFactor * sqrtOneMinusE2 * cosE;
 
+  // Optional 1PN General Relativistic secular perihelion advance (deg)
+  const grShiftDeg = includeSecular1PN
+    ? (compute1PNPrecessionArcsecPerCy(orbit, centralMassSolar) / 3600) * (timeYears / 100)
+    : 0;
+
   // 3D rotation angles (Omega, i, omega)
   const O = orbit.ascendingNodeDeg * DEG2RAD;
   const inc = orbit.inclinationDeg * DEG2RAD;
-  const w = orbit.argPeriapsisDeg * DEG2RAD;
+  const w = (orbit.argPeriapsisDeg + grShiftDeg) * DEG2RAD;
 
   const cosO = Math.cos(O);
   const sinO = Math.sin(O);
@@ -127,6 +155,31 @@ export function computeKeplerianState3D(
     pos: [ex, ez, -ey],
     vel: [vex, vez, -vey],
   };
+}
+
+/** Luna state including secular nodal regression (-1934.136 deg/cy) & apsidal precession (+4069.014 deg/cy) */
+export function computeLunarState3D(
+  orbit: OrbitalElements,
+  timeYears: number
+): { pos: [number, number, number]; vel: [number, number, number] } {
+  const T = timeYears / 100;
+  const L = 218.3164477 + 481267.88123421 * T;
+  const Omega = (((125.04452 - 1934.136261 * T) % 360) + 360) % 360;
+  const wbar = 83.3532465 + 4069.0137287 * T;
+  const M = ((((L - wbar) % 360) + 360) % 360) * DEG2RAD;
+  const omega = (((wbar - Omega) % 360) + 360) % 360;
+
+  return computeKeplerianState3D(
+    {
+      ...orbit,
+      ascendingNodeDeg: Omega,
+      argPeriapsisDeg: omega,
+      meanAnomalyRad: M,
+    },
+    0,
+    1.0,
+    false
+  );
 }
 
 /** Generate 3D elliptical orbit curve points (in AU) for rendering inclined orbits */
@@ -209,7 +262,7 @@ export class SolarSystemPhysicsEngine {
   private bodies: VerletBody[] = [];
   private bodyIndex = new Map<string, number>();
   private initialEnergy = 0;
-  private simTimeYears = 0;
+  private simTimeYears = getYearsSinceJ2000();
   public solverMode: PhysicsSolverMode = 'kepler3d';
   public jupiterMassMultiplier = 1.0;
   public relativity1PN = true;
@@ -240,7 +293,11 @@ export class SolarSystemPhysicsEngine {
     this.initialEnergy = this.computeTotalEnergy();
   }
 
-  public resetAtEpoch(timeYears = 0): void {
+  public resetToLiveEpoch(): void {
+    this.resetAtEpoch(getYearsSinceJ2000());
+  }
+
+  public resetAtEpoch(timeYears: number = getYearsSinceJ2000()): void {
     this.simTimeYears = timeYears;
     this.bodies = [];
     this.bodyIndex.clear();
@@ -269,7 +326,7 @@ export class SolarSystemPhysicsEngine {
 
     for (const obj of this.solarObjects) {
       if (!obj.orbit) continue;
-      const { pos, vel } = computeKeplerianState3D(obj.orbit, timeYears, 1.0);
+      const { pos, vel } = computeKeplerianState3D(obj.orbit, timeYears, 1.0, this.relativity1PN);
       const baseMass = objectMassSolar(obj);
       const massSolar = obj.id === 'sol-jupiter' ? baseMass * this.jupiterMassMultiplier : baseMass;
 
@@ -313,7 +370,7 @@ export class SolarSystemPhysicsEngine {
       this.bodies[i].az = 0;
     }
 
-    const softeningSq = 1e-10;
+    const softeningSq = 1e-12;
     const invC2 = 1 / (C_AU_YR * C_AU_YR);
 
     for (let i = 0; i < n; i++) {
@@ -336,7 +393,7 @@ export class SolarSystemPhysicsEngine {
         bj.az -= dz * invR3 * bi.massSolar;
 
         // First-order post-Newtonian (1PN) General Relativity correction wrt Sun (i === 0)
-        if (this.relativity1PN && i === 0 && r < 2.0) {
+        if (this.relativity1PN && i === 0 && r < 4.0) {
           const rx = bj.x - bi.x;
           const ry = bj.y - bi.y;
           const rz = bj.z - bi.z;
@@ -357,11 +414,11 @@ export class SolarSystemPhysicsEngine {
 
   public step(dtYears: number): void {
     this.simTimeYears += dtYears;
-    if (this.solverMode !== 'nbody_verlet' || Math.abs(dtYears) < 1e-12) return;
+    if (this.solverMode !== 'nbody_verlet' || Math.abs(dtYears) < 1e-16) return;
 
-    // Adaptive sub-stepping to keep Mercury (P=0.24 yr) unconditionally stable
-    const maxSubStep = 0.0025; // ~0.9 days per sub-step
-    const steps = Math.min(40, Math.max(1, Math.ceil(Math.abs(dtYears) / maxSubStep)));
+    // Fine adaptive sub-stepping keeps Mercury (P=0.24 yr) and 1PN precession converged
+    const maxSubStep = 0.001; // ~8.7 hours per sub-step
+    const steps = Math.min(180, Math.max(1, Math.ceil(Math.abs(dtYears) / maxSubStep)));
     const h = dtYears / steps;
     const halfH = 0.5 * h;
 
@@ -402,7 +459,7 @@ export class SolarSystemPhysicsEngine {
       }
     }
     if (obj.orbit) {
-      return computeKeplerianState3D(obj.orbit, this.simTimeYears, 1.0);
+      return computeKeplerianState3D(obj.orbit, this.simTimeYears, 1.0, this.relativity1PN && obj.parentId === 'sol-sun');
     }
     return { pos: [0, 0, 0], vel: [0, 0, 0] };
   }
@@ -456,6 +513,9 @@ export class SolarSystemPhysicsEngine {
     const totalEnergy = this.computeTotalEnergy();
     const energyDriftPct =
       this.initialEnergy !== 0 ? (Math.abs(totalEnergy - this.initialEnergy) / Math.abs(this.initialEnergy)) * 100 : 0;
+    const mercuryObj = this.solarObjects.find((o) => o.id === 'sol-mercury');
+    const mercury1PNRateArcsecCy =
+      this.relativity1PN && mercuryObj?.orbit ? compute1PNPrecessionArcsecPerCy(mercuryObj.orbit, 1.0) : 0;
 
     return {
       solverMode: this.solverMode,
@@ -464,22 +524,26 @@ export class SolarSystemPhysicsEngine {
       energyDriftPct,
       jupiterMassMultiplier: this.jupiterMassMultiplier,
       relativity1PN: this.relativity1PN,
+      mercury1PNRateArcsecCy,
       bodyCount: this.bodies.length,
     };
   }
 
-  /** Compute absolute 3D coordinates of any catalog object in light-years (for 3D similarity links & focusing) */
+  /** Compute absolute 3D coordinates of any catalog object in unified J2000 Ecliptic light-years */
   public getObjectWorldPositionLy(obj: CatalogObject, catalogMap: Map<string, CatalogObject>): [number, number, number] {
     if (obj.id === 'sol-sun') return [0, 0, 0];
-    if (obj.parentId === 'sol-sun') {
+    if (obj.parentId === 'sol-sun' || obj.id === 'sol-earth') {
       const { pos } = this.getBodyStateAu(obj);
       return [pos[0] * AU_IN_LY, pos[1] * AU_IN_LY, pos[2] * AU_IN_LY];
     }
-    if (obj.category === 'moon' && obj.parentId) {
+    if ((obj.category === 'moon' || obj.parentId === 'sol-earth') && obj.parentId) {
       const parent = catalogMap.get(obj.parentId);
       const parentPos = parent ? this.getObjectWorldPositionLy(parent, catalogMap) : [0, 0, 0];
       if (obj.orbit) {
-        const { pos } = computeKeplerianState3D(obj.orbit, this.simTimeYears, 1e-3);
+        const { pos } =
+          obj.id === 'sol-moon'
+            ? computeLunarState3D(obj.orbit, this.simTimeYears)
+            : computeKeplerianState3D(obj.orbit, this.simTimeYears, 1e-3);
         return [
           parentPos[0] + pos[0] * AU_IN_LY,
           parentPos[1] + pos[1] * AU_IN_LY,

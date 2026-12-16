@@ -3,7 +3,7 @@ import {
   ChevronDown,
   ChevronUp,
   Compass,
-  Orbit,
+  Globe2,
   Pause,
   Play,
   RotateCcw,
@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import type { CatalogObject, PhysicsSolverMode } from '../types/astronomy';
 import type { EngineTelemetryTick } from '../engine/UniverseEngine';
+import { REAL_TIME_DAYS_PER_SEC, simYearsToUtcDate } from '../data/seedCatalog';
 import { formatViewRadiusParts } from './ObservatoryHud';
 
 interface BottomControlDockProps {
@@ -25,6 +26,7 @@ interface BottomControlDockProps {
   onLogDChange: (val: number) => void;
   timeRate: number;
   onTimeRateChange: (rate: number) => void;
+  onSyncLiveUtc: () => void;
   solverMode: PhysicsSolverMode;
   onSolverModeChange: (mode: PhysicsSolverMode) => void;
   jupiterMassMult: number;
@@ -50,12 +52,11 @@ interface BottomControlDockProps {
   onExpansionRateChange: (rate: number) => void;
   expansionPaused: boolean;
   onToggleExpansionPaused: () => void;
-  cosmicWarpVisible: boolean;
-  onToggleCosmicWarp: () => void;
   motionBlur: number;
   onMotionBlurChange: (val: number) => void;
   galacticHelixActive: boolean;
   onToggleGalacticHelix: () => void;
+  onEnterEarthSurface?: () => void;
 }
 
 const SCALE_PRESETS: Array<{ label: string; logD: number }> = [
@@ -76,6 +77,7 @@ export function BottomControlDock({
   onLogDChange,
   timeRate,
   onTimeRateChange,
+  onSyncLiveUtc,
   solverMode,
   onSolverModeChange,
   jupiterMassMult,
@@ -101,17 +103,17 @@ export function BottomControlDock({
   onExpansionRateChange,
   expansionPaused,
   onToggleExpansionPaused,
-  cosmicWarpVisible,
-  onToggleCosmicWarp,
   motionBlur,
   onMotionBlurChange,
   galacticHelixActive,
   onToggleGalacticHelix,
+  onEnterEarthSurface,
 }: BottomControlDockProps) {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const swipeStartY = useRef<number | null>(null);
-  const lastActiveRateRef = useRef<number>(30);
+  const lastActiveRateRef = useRef<number>(REAL_TIME_DAYS_PER_SEC);
 
+  const isRealTime = Math.abs(timeRate - REAL_TIME_DAYS_PER_SEC) < 1e-8;
   if (timeRate > 0) {
     lastActiveRateRef.current = timeRate;
   }
@@ -139,6 +141,13 @@ export function BottomControlDock({
 
   const radius = telemetry ? formatViewRadiusParts(telemetry.viewRadiusLy) : { value: '63', unit: 'AU' };
   const diag = telemetry?.diagnostics;
+  const simUtcLabel = useMemo(() => {
+    const yrs = telemetry?.simTimeYears;
+    if (yrs === undefined) return '';
+    return simYearsToUtcDate(yrs).toISOString().replace('T', ' ').slice(0, 19) + ' UTC';
+  }, [telemetry?.simTimeYears]);
+
+  const timeRateSelectValue = isRealTime ? 'realtime' : String(timeRate);
 
   return (
     <div
@@ -148,10 +157,10 @@ export function BottomControlDock({
         transform: collapsed ? 'translate(-50%, calc(100% - 28px))' : 'translate(-50%, 0)',
       }}
     >
-      {/* Tucked Simulation & Viewport Options Popover */}
+      {/* Bounded Scrollable Simulation & Viewport Options Popover */}
       {settingsOpen && !collapsed && (
-        <div className="pointer-events-auto ml-auto mb-2 w-[min(320px,calc(100%-1.5rem))] bg-[#030303]/95 backdrop-blur-xl border border-white/10 rounded-xl p-4 space-y-4 text-xs text-white/90">
-          <div className="flex items-center justify-between border-b border-white/10 pb-2.5">
+        <div className="pointer-events-auto ml-auto mb-2 w-[min(340px,calc(100%-0.5rem))] max-h-[min(68dvh,calc(100dvh-148px))] overflow-y-auto obs-scroll overscroll-contain bg-[#030303]/95 backdrop-blur-xl border border-white/12 rounded-xl p-4 space-y-3.5 text-xs text-white/90 shadow-2xl">
+          <div className="sticky top-0 -mt-1 pt-1 pb-2.5 bg-[#030303]/95 backdrop-blur-md flex items-center justify-between border-b border-white/10 z-10">
             <span className="font-normal tracking-[0.04em] text-white">Simulation &amp; Overlays</span>
             <button
               type="button"
@@ -163,18 +172,29 @@ export function BottomControlDock({
             </button>
           </div>
 
-          {/* Integrator & Epoch */}
+          {/* Live Epoch & Integrator */}
           <div className="space-y-2">
-            <div className="flex items-center justify-between text-[11px] text-slate-400">
+            <div className="flex items-center justify-between gap-2 text-[11px] text-slate-400">
               <span>Orbital Integrator</span>
-              <button
-                type="button"
-                onClick={onResetEpoch}
-                className="flex items-center gap-1 text-slate-400 hover:text-sky-300 transition-colors cursor-pointer"
-              >
-                <RotateCcw className="w-3 h-3" />
-                <span>Reset Epoch</span>
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={onSyncLiveUtc}
+                  className="flex items-center gap-1 text-emerald-300/90 hover:text-emerald-200 transition-colors cursor-pointer"
+                  title="Jump to live UTC time at 1s/s"
+                >
+                  <span>Live UTC</span>
+                </button>
+                <span className="text-white/15">|</span>
+                <button
+                  type="button"
+                  onClick={onResetEpoch}
+                  className="flex items-center gap-1 text-slate-400 hover:text-sky-300 transition-colors cursor-pointer"
+                >
+                  <RotateCcw className="w-3 h-3" />
+                  <span>Reset</span>
+                </button>
+              </div>
             </div>
             <div className="grid grid-cols-2 gap-1 p-0.5 bg-white/[0.03] border border-white/10 rounded-lg">
               <button
@@ -201,7 +221,7 @@ export function BottomControlDock({
             {diag && (
               <div className="flex items-center justify-between text-[10.5px] font-mono font-light tabular-nums text-slate-400">
                 <span>{diag.bodyCount} integrated bodies</span>
-                <span>drift {diag.energyDriftPct.toFixed(5)}%</span>
+                <span>drift {diag.energyDriftPct.toExponential(2)}%</span>
               </div>
             )}
           </div>
@@ -231,6 +251,14 @@ export function BottomControlDock({
                 className="accent-sky-300 w-3.5 h-3.5 cursor-pointer"
               />
             </label>
+            {diag && (
+              <div className="text-[10px] font-mono text-slate-400 flex items-center justify-between">
+                <span>Mercury 1PN Perihelion Shift</span>
+                <span className={relativity1PN ? 'text-sky-300' : 'text-slate-500'}>
+                  {relativity1PN ? `+${diag.mercury1PNRateArcsecCy.toFixed(2)}″/cy` : '0.00″/cy (Newtonian)'}
+                </span>
+              </div>
+            )}
           </div>
 
           {/* 3D Viewport Overlays */}
@@ -289,18 +317,20 @@ export function BottomControlDock({
                   onChange={onToggleGalacticHelix}
                   className="accent-amber-400 w-3.5 h-3.5 cursor-pointer"
                 />
-                <span>Helical Sol (Moving Sun)</span>
+                <span>Helical Sol</span>
               </label>
             </div>
           </div>
 
-          {/* Cosmological Expansion & Warp Skysphere */}
+          {/* Cosmological Expansion a(t) */}
           <div className="space-y-2.5 pt-3 border-t border-white/10 text-[11px] text-slate-300">
             <div className="flex items-center justify-between text-slate-400">
               <span>Universe Expansion a(t)</span>
-              <span className="font-mono text-sky-300">a = {scaleFactor.toFixed(3)} (z = {Math.max(0, (1/scaleFactor) - 1).toFixed(2)})</span>
+              <span className="font-mono text-sky-300">
+                a = {scaleFactor.toFixed(isRealTime ? 6 : 3)} (z = {Math.max(0, 1 / scaleFactor - 1).toFixed(2)})
+              </span>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center justify-between gap-2">
               <button
                 type="button"
                 onClick={onToggleExpansionPaused}
@@ -308,27 +338,23 @@ export function BottomControlDock({
               >
                 {expansionPaused ? 'Resume Expansion' : 'Pause Expansion'}
               </button>
-              <select
-                aria-label="Expansion speed"
-                value={expansionRate}
-                onChange={(e) => onExpansionRateChange(Number(e.target.value))}
-                className="bg-white/[0.04] text-slate-200 border border-white/10 rounded px-2 py-1 font-mono text-[10px] cursor-pointer"
-              >
-                <option value={1e5}>100k yr/s</option>
-                <option value={1e6}>1M yr/s</option>
-                <option value={1e7}>10M yr/s</option>
-                <option value={5e7}>50M yr/s</option>
-              </select>
+              {isRealTime ? (
+                <span className="font-mono text-[10px] text-emerald-300/90">1:1 Hubble Rate (H₀)</span>
+              ) : (
+                <select
+                  aria-label="Expansion speed"
+                  value={expansionRate}
+                  onChange={(e) => onExpansionRateChange(Number(e.target.value))}
+                  className="bg-white/[0.04] text-slate-200 border border-white/10 rounded px-2 py-1 font-mono text-[10px] cursor-pointer"
+                >
+                  <option value={1e5}>100k yr/s</option>
+                  <option value={1e6}>1M yr/s</option>
+                  <option value={2e6}>2M yr/s</option>
+                  <option value={1e7}>10M yr/s</option>
+                  <option value={5e7}>50M yr/s</option>
+                </select>
+              )}
             </div>
-            <label className="flex items-center gap-2 cursor-pointer pt-1">
-              <input
-                type="checkbox"
-                checked={cosmicWarpVisible}
-                onChange={onToggleCosmicWarp}
-                className="accent-purple-400 w-3.5 h-3.5 cursor-pointer"
-              />
-              <span className="text-purple-300">Experimental Warp Skysphere</span>
-            </label>
           </div>
 
           {/* Motion Blur Control */}
@@ -349,7 +375,6 @@ export function BottomControlDock({
           </div>
         </div>
       )}
-
 
       {/* Subtle Collapse Handle (Hotkey H) */}
       <div className="flex justify-center mb-1">
@@ -460,8 +485,20 @@ export function BottomControlDock({
             </optgroup>
           </select>
 
+          {focusedId === 'sol-earth' && onEnterEarthSurface && (
+            <button
+              type="button"
+              onClick={onEnterEarthSurface}
+              className="min-h-[34px] sm:min-h-[30px] flex items-center gap-1.5 px-2.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/40 text-emerald-200 text-[11px] font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer touch-manipulation"
+              title="Launch Earth 3D Topographic Globe & Street View"
+            >
+              <Globe2 className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
+              <span className="hidden xs:inline">Earth 3D</span>
+            </button>
+          )}
+
           {/* Logarithmic Scale Scrubber */}
-          <div className="flex items-center gap-2 flex-1 min-w-[140px]">
+          <div className="flex items-center gap-2 flex-1 min-w-[130px]">
             <input
               type="range"
               min={minLogD}
@@ -490,45 +527,37 @@ export function BottomControlDock({
 
             <select
               aria-label="Time rate"
-              value={timeRate}
-              onChange={(e) => onTimeRateChange(Number(e.target.value))}
+              value={timeRateSelectValue}
+              onChange={(e) => {
+                const v = e.target.value;
+                onTimeRateChange(v === 'realtime' ? REAL_TIME_DAYS_PER_SEC : Number(v));
+              }}
               className="min-h-[34px] sm:min-h-[30px] bg-white/[0.04] text-slate-300 border border-white/10 rounded-lg px-2 py-1 text-[11px] font-mono font-light tabular-nums focus:outline-none cursor-pointer touch-manipulation"
             >
-              <option value={0} className="bg-[#050505]">
+              <option value="0" className="bg-[#050505]">
                 0×
               </option>
-              <option value={1} className="bg-[#050505]">
+              <option value="realtime" className="bg-[#050505]">
+                Real-Time (1s/s)
+              </option>
+              <option value="1" className="bg-[#050505]">
                 1 d/s
               </option>
-              <option value={30} className="bg-[#050505]">
+              <option value="30" className="bg-[#050505]">
                 30 d/s
               </option>
-              <option value={365} className="bg-[#050505]">
+              <option value="365" className="bg-[#050505]">
                 1 yr/s
               </option>
-              <option value={3650} className="bg-[#050505]">
+              <option value="3650" className="bg-[#050505]">
                 10 yr/s
               </option>
             </select>
 
             <button
               type="button"
-              onClick={onToggleGalacticHelix}
-              className={`flex items-center gap-1 min-h-[34px] sm:min-h-[30px] px-2.5 py-1 rounded-lg border text-[11.5px] font-normal transition-colors whitespace-nowrap shrink-0 cursor-pointer touch-manipulation ${
-                galacticHelixActive
-                  ? 'bg-amber-400/20 border-amber-300/45 text-amber-200'
-                  : 'bg-white/[0.04] border-white/10 text-slate-300 hover:text-white hover:bg-white/10'
-              }`}
-              title="Visualize Sun moving through galaxy with helical planet light streaks"
-            >
-              <Orbit className="w-3.5 h-3.5" />
-              <span>Helix</span>
-            </button>
-
-            <button
-              type="button"
               onClick={onToggleJourney}
-              className={`flex items-center gap-1 min-h-[34px] sm:min-h-[30px] px-2.5 py-1 rounded-lg border text-[11.5px] font-normal transition-colors whitespace-nowrap shrink-0 cursor-pointer touch-manipulation ${
+              className={`min-w-[34px] min-h-[34px] sm:min-w-[30px] sm:min-h-[30px] flex items-center justify-center rounded-lg border transition-colors cursor-pointer touch-manipulation ${
                 journeyActive
                   ? 'bg-sky-400/20 border-sky-300/40 text-sky-200'
                   : 'bg-white/[0.04] border-white/10 text-slate-300 hover:text-white hover:bg-white/10'
@@ -536,7 +565,6 @@ export function BottomControlDock({
               title="Guided cosmic scale journey"
             >
               <Compass className="w-3.5 h-3.5" />
-              <span>{journeyActive ? 'Stop' : 'Tour'}</span>
             </button>
 
             <button
@@ -556,8 +584,8 @@ export function BottomControlDock({
           </div>
         </div>
 
-        {/* Quiet Scale Jump Links */}
-        <div className="flex items-center justify-between px-0.5 text-[10.5px] font-light text-slate-500">
+        {/* Quiet Scale Jump Links + Live UTC Epoch */}
+        <div className="flex items-center justify-between gap-2 px-0.5 text-[10.5px] font-light text-slate-500">
           <div className="flex items-center gap-3">
             {SCALE_PRESETS.map((preset) => (
               <button
@@ -570,9 +598,21 @@ export function BottomControlDock({
               </button>
             ))}
           </div>
-          <span className="font-mono font-light tabular-nums text-slate-500">
-            10^{logD.toFixed(1)} ly
-          </span>
+          <div className="flex items-center gap-2.5 font-mono font-light tabular-nums">
+            {simUtcLabel && (
+              <button
+                type="button"
+                onClick={onSyncLiveUtc}
+                className={`hidden sm:inline transition-colors cursor-pointer ${
+                  isRealTime ? 'text-emerald-300/85 hover:text-emerald-200' : 'text-slate-400 hover:text-sky-300'
+                }`}
+                title="Click to sync epoch to live UTC (1:1 Real-Time)"
+              >
+                {simUtcLabel}
+              </button>
+            )}
+            <span className="text-slate-500">10^{logD.toFixed(1)} ly</span>
+          </div>
         </div>
       </div>
     </div>

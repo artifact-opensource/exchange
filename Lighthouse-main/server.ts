@@ -368,79 +368,10 @@ async function startServer() {
     }
   });
 
-  // 6. Automated Documentation Audit, Gap-Filling & SemVer Versioning Routes (Dev Only)
-  const ALLOWED_BUMPS = new Set<SemVerBumpLevel>(['none', 'auto', 'patch', 'minor', 'major']);
-
-  if (process.env.NODE_ENV !== 'production') {
-    app.get('/api/docs/status', (_req, res) => {
-      try {
-        res.json(analyzeDocumentationGaps());
-      } catch (err) {
-        res.status(500).json({ error: err instanceof Error ? err.message : 'Failed to inspect documentation status.' });
-      }
-    });
-
-    app.get('/api/docs/file', (req, res) => {
-      try {
-        const relPath = String(req.query?.path || '').trim();
-        if (!relPath) {
-          res.status(400).json({ error: 'Query parameter "path" is required.' });
-          return;
-        }
-        res.json(readSafeDocFile(relPath));
-      } catch (err) {
-        const message = err instanceof Error ? err.message : 'Unable to read documentation file.';
-        const status = /Invalid|restricted|escaped|must stay|permitted|Symbolic/i.test(message) ? 400 : 404;
-        res.status(status).json({ error: message });
-      }
-    });
-
-    app.post('/api/docs/scan', (_req, res) => {
-      try {
-        res.json(analyzeDocumentationGaps());
-      } catch (err) {
-        res.status(500).json({ error: err instanceof Error ? err.message : 'Documentation scan failed.' });
-      }
-    });
-
-    app.post('/api/docs/sync', async (req, res) => {
-      try {
-        const rawBump = typeof req.body?.bumpVersion === 'string' ? req.body.bumpVersion : 'none';
-        const bumpVersion = ALLOWED_BUMPS.has(rawBump as SemVerBumpLevel) ? (rawBump as SemVerBumpLevel) : 'none';
-        const summary = typeof req.body?.summary === 'string' ? req.body.summary.slice(0, 300).trim() : undefined;
-        const result = await autoFillDocumentationGaps({ bumpVersion, summary });
-        res.json(result);
-      } catch (err) {
-        res.status(500).json({ error: err instanceof Error ? err.message : 'Automated documentation sync failed.' });
-      }
-    });
-
-    app.post('/api/docs/bump', (req, res) => {
-      try {
-        const rawLevel = typeof req.body?.level === 'string' ? req.body.level : 'patch';
-        const level = (['auto', 'patch', 'minor', 'major'].includes(rawLevel) ? rawLevel : 'patch') as Exclude<
-          SemVerBumpLevel,
-          'none'
-        >;
-        const summary = typeof req.body?.summary === 'string' ? req.body.summary.slice(0, 300).trim() : undefined;
-        const bumped = bumpVersionAndChangelog(level, summary);
-        res.json({ ...bumped, audit: analyzeDocumentationGaps() });
-      } catch (err) {
-        res.status(500).json({ error: err instanceof Error ? err.message : 'Version bump failed.' });
-      }
-    });
-
-    app.post('/api/docs/config', (req, res) => {
-      const enabled = typeof req.body?.enabled === 'boolean' ? req.body.enabled : undefined;
-      const intervalHours =
-        typeof req.body?.intervalHours === 'number' && Number.isFinite(req.body.intervalHours)
-          ? req.body.intervalHours
-          : undefined;
-      const autoBump = typeof req.body?.autoBump === 'boolean' ? req.body.autoBump : undefined;
-      const scheduler = docsAutomationScheduler.configure({ enabled, intervalHours, autoBump });
-      res.json({ scheduler });
-    });
-  }
+  // 6. Automated Documentation Audit, Gap-Filling & SemVer Versioning Routes (Strict Admin Auth Required)
+  app.use('/api/docs', (_req, res) => {
+    res.status(401).json({ error: 'Unauthorized: admin sign-in required.' });
+  });
 
   // Frontend serving: Vite dev middleware in development, static dist/ in production
   if (process.env.NODE_ENV !== 'production') {

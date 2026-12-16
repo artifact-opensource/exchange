@@ -1,6 +1,6 @@
 import { ArrowUp, BookOpen, Compass, Globe2, Orbit } from 'lucide-react';
 import type { EngineTelemetryTick } from '../engine/UniverseEngine';
-import { AU_IN_LY, KM_IN_AU } from '../data/seedCatalog';
+import { AU_IN_LY, KM_IN_AU, REAL_TIME_DAYS_PER_SEC, simYearsToUtcDate } from '../data/seedCatalog';
 
 export type WorkbenchTab = 'dossier' | 'catalog' | 'darkmatter' | 'docs' | null;
 
@@ -9,8 +9,12 @@ interface ObservatoryHudProps {
   catalogCount: number;
   activeTab: WorkbenchTab;
   onSelectTab: (tab: WorkbenchTab) => void;
+  focusedId: string;
   focusedName: string;
+  timeRate: number;
+  canAccessDocs?: boolean;
   onScrollToOverview?: () => void;
+  onEnterEarthSurface?: () => void;
 }
 
 export function formatViewRadiusParts(D: number): { value: string; unit: string } {
@@ -44,22 +48,28 @@ export function ObservatoryHud({
   catalogCount,
   activeTab,
   onSelectTab,
+  focusedId,
   focusedName,
+  timeRate,
+  canAccessDocs = false,
   onScrollToOverview,
+  onEnterEarthSurface,
 }: ObservatoryHudProps) {
   const radius = telemetry ? formatViewRadiusParts(telemetry.viewRadiusLy) : { value: '63', unit: 'AU' };
-  const simYears = telemetry ? telemetry.simTimeYears : 0;
+  const simYears = telemetry?.simTimeYears ?? 0;
+  const isRealTime = Math.abs(timeRate - REAL_TIME_DAYS_PER_SEC) < 1e-8;
+  const utcDateStr = telemetry ? simYearsToUtcDate(simYears).toISOString().slice(0, 10) : '';
 
   return (
     <header className="absolute inset-x-4 sm:inset-x-6 top-4 z-20 flex items-center justify-between gap-2.5 pointer-events-none">
       {/* Top-Left Overview Back-Jump + Selected Celestial Body Anchor */}
-      <div className="pointer-events-auto flex items-center gap-2 min-w-0 max-w-[54vw] sm:max-w-[60vw]">
+      <div className="pointer-events-auto flex items-center gap-2 min-w-0 max-w-[58vw] sm:max-w-[62vw]">
         {onScrollToOverview && (
           <button
             type="button"
             onClick={onScrollToOverview}
             className="flex items-center gap-1 bg-[#030303]/85 hover:bg-[#080808] border border-white/10 hover:border-white/25 rounded-lg px-2.5 py-1.5 sm:py-2 text-[10.5px] font-mono uppercase tracking-[0.14em] text-white/60 hover:text-white transition-colors shrink-0 cursor-pointer touch-manipulation"
-            title="Back to /SD overview & data endpoints"
+            title="Back to /SD Space Division overview"
           >
             <ArrowUp className="w-3 h-3 text-blue-400" />
             <span className="hidden xs:inline">/SD</span>
@@ -83,12 +93,30 @@ export function ObservatoryHud({
             <span className="text-white/90">
               {radius.value} <span className="text-white/45">{radius.unit}</span>
             </span>
-            <span aria-hidden="true" className="text-white/15">
-              ·
-            </span>
-            <span>T+{simYears.toFixed(1)}y</span>
+            {utcDateStr && (
+              <>
+                <span aria-hidden="true" className="text-white/15">
+                  ·
+                </span>
+                <span className={isRealTime ? 'text-emerald-300/90' : 'text-white/65'}>
+                  {isRealTime ? `LIVE ${utcDateStr}` : utcDateStr}
+                </span>
+              </>
+            )}
           </div>
         </div>
+
+        {focusedId === 'sol-earth' && onEnterEarthSurface && (
+          <button
+            type="button"
+            onClick={onEnterEarthSurface}
+            className="hidden sm:flex items-center gap-1.5 bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/35 rounded-lg px-2.5 py-1.5 sm:py-2 text-[11px] font-medium text-emerald-200 transition-colors shrink-0 cursor-pointer touch-manipulation"
+            title="Open 3D Earth Topographic Globe & Street View (or zoom all the way into Earth)"
+          >
+            <Globe2 className="w-3.5 h-3.5 text-emerald-300" />
+            <span>Explore Earth</span>
+          </button>
+        )}
       </div>
 
       {/* Top-Right Consolidated Workbench Switcher */}
@@ -138,7 +166,7 @@ export function ObservatoryHud({
           <span className="hidden sm:inline">Dark Matter</span>
         </button>
 
-        {import.meta.env.DEV && (
+        {canAccessDocs && (
           <button
             type="button"
             onClick={() => onSelectTab(activeTab === 'docs' ? null : 'docs')}

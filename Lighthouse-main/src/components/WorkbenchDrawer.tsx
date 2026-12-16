@@ -101,6 +101,8 @@ interface WorkbenchDrawerProps {
     focusDomain?: AgentFocusDomain;
   }) => void;
   onRunCronNow: () => void;
+  canAccessDocs?: boolean;
+  getIdToken?: () => Promise<string | null>;
 }
 
 function formatCountdown(isoTarget: string | null, nowMs: number): string {
@@ -204,6 +206,8 @@ export function WorkbenchDrawer({
   cronError,
   onUpdateCronConfig,
   onRunCronNow,
+  canAccessDocs = false,
+  getIdToken,
 }: WorkbenchDrawerProps) {
   const [catalogSubTab, setCatalogSubTab] = useState<CatalogSubTab>('search');
   const [searchText, setSearchText] = useState('');
@@ -920,8 +924,8 @@ export function WorkbenchDrawer({
                       className="text-sky-300 hover:text-sky-200 disabled:opacity-40 cursor-pointer"
                     >
                       {isIndexingEmbeddings
-                        ? 'Indexing...'
-                        : `Vectors ${dbStats.semanticEmbeddedCount}/${dbStats.totalObjects}`}
+                        ? 'Cross-matching...'
+                        : `Archive Index ${dbStats.semanticEmbeddedCount}/${dbStats.totalObjects}`}
                     </button>
                   </div>
                   {indexingProgress && <div className="text-[10.5px] text-sky-300">{indexingProgress}</div>}
@@ -980,9 +984,9 @@ export function WorkbenchDrawer({
               <div className="space-y-3.5">
                 <div className="flex items-center justify-between gap-2">
                   <div>
-                    <div className="text-[12.5px] font-normal text-slate-100">Progressive Sky Harvester</div>
+                    <div className="text-[12.5px] font-normal text-slate-100">Sky Survey Feeds</div>
                     <div className="text-[10.5px] text-slate-400">
-                      Rate-limited cursor pulls + missing body gap-filler
+                      Live astronomical observatory sync &amp; parameter enrichment
                     </div>
                   </div>
                   <span className="text-[11px] font-mono tabular-nums text-slate-300 flex items-center gap-1 shrink-0">
@@ -1125,7 +1129,7 @@ export function WorkbenchDrawer({
 
                 {/* Tucked AI Discovery Loop + Import/Export Tools */}
                 <AccordionSection
-                  title="Autonomous AI Loop &amp; Catalog I/O"
+                  title="Autonomous Survey &amp; Catalog Export"
                   meta={cronStatus?.enabled ? 'active' : 'paused'}
                   open={openDiscoveryTools}
                   onToggle={() => setOpenDiscoveryTools((v) => !v)}
@@ -1167,7 +1171,7 @@ export function WorkbenchDrawer({
                         className="flex-1 py-1.5 px-3 rounded-lg bg-white/12 hover:bg-white/20 text-white text-[11px] font-normal flex items-center justify-center gap-1.5 disabled:opacity-45 cursor-pointer"
                       >
                         {cronStatus?.isRunning ? <Loader2 className="w-3 h-3 animate-spin" /> : <Play className="w-3 h-3" />}
-                        <span>{cronStatus?.isRunning ? 'Discovering...' : 'Run Gemini Discovery'}</span>
+                        <span>{cronStatus?.isRunning ? 'Discovering...' : 'Discover New Objects'}</span>
                       </button>
                       <button
                         type="button"
@@ -1319,9 +1323,9 @@ export function WorkbenchDrawer({
         )}
 
         {/* ============================================================
-            TAB 3: ENGINEERING DOCS & SEMVER AUTOMATION (DEV ONLY)
+            TAB 3: ENGINEERING DOCS & SEMVER AUTOMATION (ALLOWLISTED)
             ============================================================ */}
-        {activeTab === 'docs' && import.meta.env.DEV && <DocsWorkbenchPanel />}
+        {activeTab === 'docs' && canAccessDocs && <DocsWorkbenchPanel getIdToken={getIdToken} />}
       </div>
     </aside>
   );

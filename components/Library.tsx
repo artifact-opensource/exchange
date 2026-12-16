@@ -17,106 +17,137 @@ function FileIcon({ color = '#fff' }: { color?: string }) {
   )
 }
 
-/* Slide-over paper viewer with built-in markdown editor */
+import ReactMarkdown from 'react-markdown'
+
+/* Slide-over native Markdown paper previewer (read-only) */
 function PaperOverlay({ item, related, onClose }: { item: IndexedResearchItem; related: IndexedResearchItem[]; onClose: () => void }) {
   const [content, setContent] = useState<string | null>(null)
-  const [edited, setEdited] = useState<string>('')
-  const [mode, setMode] = useState<'view' | 'edit'>('view')
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
-    setContent(null); setEdited(''); setMode('view'); setLoading(true)
+    setContent(null); setLoading(true)
     const basename = item.localPath ? item.localPath.split('/').pop() || '' : ''
-    // If no local file: show hash-linked reference for segregated IPFS-only papers
     if (!basename) {
       setContent(null); setLoading(false); return
     }
-    fetch(`/papers/consolidated/${basename}`).then(r => r.ok ? r.text() : Promise.reject()).then(t => { setContent(t); setLoading(false) }).catch(() => { setContent('Not available locally.'); setLoading(false) })
-  }, [item.id])
-
-  const downloadMd = () => {
-    const blob = new Blob([edited || content || ''], { type: 'text/markdown' })
-    const a = document.createElement('a')
-    a.href = URL.createObjectURL(blob)
-    a.download = (item.localPath?.split('/').pop() || 'paper.md')
-    a.click()
-  }
+    fetch(`/papers/consolidated/${basename}`)
+      .then(r => (r.ok ? r.text() : Promise.reject()))
+      .then(t => { setContent(t); setLoading(false) })
+      .catch(() => { setContent('Document unavailable locally.'); setLoading(false) })
+  }, [item.id, item.localPath])
 
   return (
-    <motion.div initial={{ x: '-100%', opacity: 0 }} animate={{ x: 0, opacity: 1 }} exit={{ x: '-100%', opacity: 0, transition: { duration: 0.3, ease: [0.4,0,0.2,1] } }}transition={{ duration: 0.35, ease: [0.23,1,0.32,1] }}
-      className="fixed inset-0 z-[201] md:inset-y-0 md:left-0 md:right-auto w-full flex flex-col border-r border-white/20 shadow-2xl overflow-hidden bg-black/85 backdrop-blur-xl backdrop-saturate-150">
+    <motion.div
+      initial={{ x: '-100%', opacity: 0 }}
+      animate={{ x: 0, opacity: 1 }}
+      exit={{ x: '-100%', opacity: 0, transition: { duration: 0.3, ease: [0.4, 0, 0.2, 1] } }}
+      transition={{ duration: 0.35, ease: [0.23, 1, 0.32, 1] }}
+      className="fixed inset-0 z-[201] md:inset-y-0 md:left-0 md:right-auto md:w-[min(860px,100vw)] w-full flex flex-col border-r border-white/20 shadow-2xl overflow-hidden bg-black/92 backdrop-blur-xl backdrop-saturate-150"
+    >
       {/* Top bar */}
       <div className="flex items-center justify-between px-5 py-3 border-b border-white/15 shrink-0 bg-black/40">
         <div className="flex items-center gap-3">
           <MorphX onClick={onClose} />
           <span className="font-mono text-[10px] tracking-widest uppercase text-white/50">Close</span>
         </div>
-        <div className="relative z-[130] flex items-center gap-1 font-mono text-[9px]">
-          <button onClick={() => setMode('view')} className={`px-2 py-1 border ${mode === 'view' ? 'border-white text-white' : 'border-white/15 text-white/40 hover:text-white/70'}`}>View</button>
-          <button onClick={() => { setMode('edit'); setEdited(content || '') }} className={`px-2 py-1 border ${mode === 'edit' ? 'border-white text-white' : 'border-white/15 text-white/40 hover:text-white/70'}`}>Edit</button>
-          <button onClick={downloadMd} className="px-2 py-1 border border-white/15 text-white/40 hover:text-white/70">Save</button>
-        </div>
+        <span className="font-mono text-[9px] tracking-[0.25em] uppercase text-white/35">
+          Research Reader
+        </span>
       </div>
+
       {/* Body */}
-      <div className="flex-1 overflow-y-auto px-5 py-6 md:px-8 bg-gradient-to-b from-white/[0.02] to-transparent">
-        <h2 className="text-xl md:text-2xl font-black tracking-tighter text-white leading-tight mb-2">{item.title}</h2>
-        <div className="flex gap-3 text-[10px] font-mono text-white/35 mb-3">
-          <span>{item.source || 'local'}</span>
-          <span>·</span><span>Imp {item.importance}/10</span>
-        </div>
-        {item.cid && <p className="text-[9px] font-mono text-white/40 break-all mb-4">CID: {item.cid}</p>}
-        {item.tags && Array.isArray(item.tags) && (item.tags as string[]).length > 0 && (
-          <div className="flex flex-wrap gap-1 mb-5">
-            {(item.tags as string[]).map(t => <span key={t} className="px-2 py-0.5 text-[9px] font-mono text-white/50 bg-white/[0.05] border border-white/10">{t}</span>)}
+      <div className="flex-1 overflow-y-auto px-5 py-6 md:px-10 bg-gradient-to-b from-white/[0.02] to-transparent">
+        <div className="max-w-3xl mx-auto">
+          <h2 className="text-xl md:text-2xl font-black tracking-tighter text-white leading-tight mb-2">{item.title}</h2>
+          <div className="flex gap-3 text-[10px] font-mono text-white/35 mb-3">
+            <span>{item.source || 'Archive'}</span>
+            <span>·</span><span>Relevance {item.importance}/10</span>
           </div>
-        )}
-        {item.summary && <p className="text-sm text-white/60 mb-5 italic">{item.summary}</p>}
-        <div className="border-t border-white/15 pt-5">
-          {mode === 'edit' ? (
-            <textarea value={edited} onChange={e => setEdited(e.target.value)} spellCheck={false}
-              className="w-full min-h-[60vh] bg-black/40 border border-white/15 text-white/80 font-mono text-[11px] md:text-xs leading-loose p-3 focus:outline-none focus:border-white/30 resize-y" />
-          ) : (
-            <>
-              <h3 className="text-[10px] font-mono text-white/35 uppercase tracking-[0.3em] mb-3">Paper</h3>
-              {loading ? <p className="text-xs text-white/35 font-mono">Loading…</p>
-                : !item.localPath ? (
-                  // Segregated: IPFS / hash-linked — show CID reference with external link
-                  <div className="border border-white/15 bg-white/[0.02] p-4 font-mono text-[11px]">
-                    <div className="flex items-center gap-2 text-white/50 mb-2">
-                      <span className="w-1.5 h-1.5 rounded-full bg-cyan-500 animate-pulse"></span>
-                      <span className="uppercase tracking-widest text-[9px]">Segregated · IPFS Reference</span>
-                    </div>
-                    {item.cid ? (
-                      <a
-                        href={`https://ipfs.io/ipfs/${item.cid}`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="block text-cyan-400 hover:text-cyan-300 break-all leading-relaxed"
-                      >
-                        ipfs://{item.cid}
-                      </a>
-                    ) : (
-                      <p className="text-white/40 italic">No CID hash on record.</p>
-                    )}
-                    <p className="text-white/30 text-[10px] mt-2">Click to open via IPFS gateway</p>
-                  </div>
-                ) : (
-                  <pre className="font-mono text-[11px] md:text-xs text-white/75 leading-loose whitespace-pre-wrap">{content}</pre>
-                )
-              }
-            </>
-          )}
-        </div>
-        {related.length > 0 && mode === 'view' && (
-          <div className="mt-8 pt-5 border-t border-white/15">
-            <h4 className="text-[10px] font-mono text-white/35 uppercase tracking-[0.3em] mb-3">Related</h4>
-            <div className="space-y-2">
-              {related.slice(0, 4).map(r => (
-                <p key={r.id} className="px-3 py-2 bg-white/[0.03] border border-white/10 text-xs font-medium text-white/70 truncate">{r.title}</p>
+          {item.cid && <p className="text-[9px] font-mono text-white/40 break-all mb-4">CID: {item.cid}</p>}
+          {item.tags && Array.isArray(item.tags) && (item.tags as string[]).length > 0 && (
+            <div className="flex flex-wrap gap-1 mb-5">
+              {(item.tags as string[]).map(t => (
+                <span key={t} className="px-2 py-0.5 text-[9px] font-mono text-white/50 bg-white/[0.05] border border-white/10">{t}</span>
               ))}
             </div>
+          )}
+          {item.summary && <p className="text-sm text-white/65 mb-6 italic leading-relaxed">{item.summary}</p>}
+
+          <div className="border-t border-white/15 pt-6">
+            {loading ? (
+              <p className="text-xs text-white/40 font-mono">Loading document…</p>
+            ) : !item.localPath ? (
+              <div className="border border-white/15 bg-white/[0.02] p-4 font-mono text-[11px]">
+                <div className="flex items-center gap-2 text-white/50 mb-2">
+                  <span className="w-1.5 h-1.5 rounded-full bg-cyan-500 animate-pulse" />
+                  <span className="uppercase tracking-widest text-[9px]">IPFS Reference</span>
+                </div>
+                {item.cid ? (
+                  <a
+                    href={`https://ipfs.io/ipfs/${item.cid}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="block text-cyan-400 hover:text-cyan-300 break-all leading-relaxed"
+                  >
+                    ipfs://{item.cid}
+                  </a>
+                ) : (
+                  <p className="text-white/40 italic">No external hash on record.</p>
+                )}
+              </div>
+            ) : (
+              <article className="text-white/80 text-[14px] md:text-[15px] leading-relaxed space-y-4">
+                <ReactMarkdown
+                  components={{
+                    h1: ({ children }) => <h1 className="text-xl md:text-2xl font-bold text-white tracking-tight mt-6 mb-3 pb-2 border-b border-white/10">{children}</h1>,
+                    h2: ({ children }) => <h2 className="text-base md:text-lg font-semibold text-white/95 mt-7 mb-2.5">{children}</h2>,
+                    h3: ({ children }) => <h3 className="text-sm md:text-base font-semibold text-cyan-300/90 mt-5 mb-2">{children}</h3>,
+                    h4: ({ children }) => <h4 className="text-sm font-medium text-white/90 mt-4 mb-1.5">{children}</h4>,
+                    p: ({ children }) => <p className="my-3 text-white/75 leading-relaxed">{children}</p>,
+                    ul: ({ children }) => <ul className="list-disc pl-5 my-3 space-y-1.5 text-white/75">{children}</ul>,
+                    ol: ({ children }) => <ol className="list-decimal pl-5 my-3 space-y-1.5 text-white/75">{children}</ol>,
+                    li: ({ children }) => <li className="leading-relaxed">{children}</li>,
+                    blockquote: ({ children }) => <blockquote className="border-l-2 border-cyan-400/60 bg-white/[0.03] pl-4 pr-3 py-2 my-4 text-white/65 italic">{children}</blockquote>,
+                    strong: ({ children }) => <strong className="font-semibold text-white">{children}</strong>,
+                    em: ({ children }) => <em className="italic text-white/85">{children}</em>,
+                    hr: () => <hr className="border-white/10 my-6" />,
+                    a: ({ href, children }) => (
+                      <a href={href} target="_blank" rel="noopener noreferrer" className="text-cyan-400 hover:text-cyan-300 underline underline-offset-2">
+                        {children}
+                      </a>
+                    ),
+                    code: ({ className, children }) => {
+                      const isBlock = Boolean(className?.includes('language-'));
+                      return isBlock ? (
+                        <code className="block font-mono text-xs text-emerald-300/90 whitespace-pre-wrap">{children}</code>
+                      ) : (
+                        <code className="font-mono text-[12px] text-cyan-200 bg-white/[0.07] px-1.5 py-0.5 rounded">{children}</code>
+                      );
+                    },
+                    pre: ({ children }) => (
+                      <pre className="my-4 p-4 rounded-lg bg-[#050505] border border-white/10 overflow-x-auto text-xs font-mono leading-relaxed">
+                        {children}
+                      </pre>
+                    ),
+                  }}
+                >
+                  {content || ''}
+                </ReactMarkdown>
+              </article>
+            )}
           </div>
-        )}
+
+          {related.length > 0 && (
+            <div className="mt-10 pt-5 border-t border-white/15">
+              <h4 className="text-[10px] font-mono text-white/35 uppercase tracking-[0.3em] mb-3">Related Papers</h4>
+              <div className="space-y-2">
+                {related.slice(0, 4).map(r => (
+                  <p key={r.id} className="px-3 py-2 bg-white/[0.03] border border-white/10 text-xs font-medium text-white/70 truncate">{r.title}</p>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
       </div>
     </motion.div>
   )

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import ReactMarkdown from 'react-markdown';
 import {
   AlertTriangle,
   BookOpen,
@@ -52,104 +53,50 @@ interface DocAuditReport {
   scheduler: DocsSchedulerStatus;
 }
 
-/**
- * Renders Markdown safely into native React nodes (headings, code blocks, lists, paragraphs)
- * without ever using raw HTML injection.
- */
 function SafeMarkdownView({ content }: { content: string }) {
-  const lines = content.split('\n');
-  const blocks: Array<{ type: 'code' | 'h1' | 'h2' | 'h3' | 'li' | 'quote' | 'p'; text: string }> = [];
-  let inCode = false;
-  let codeBuf: string[] = [];
-
-  for (const raw of lines) {
-    if (raw.trim().startsWith('```')) {
-      if (inCode) {
-        blocks.push({ type: 'code', text: codeBuf.join('\n') });
-        codeBuf = [];
-        inCode = false;
-      } else {
-        inCode = true;
-      }
-      continue;
-    }
-    if (inCode) {
-      codeBuf.push(raw);
-      continue;
-    }
-    const line = raw.trim();
-    if (!line || line === '---' || line.startsWith('<!--')) continue;
-    if (line.startsWith('# ')) blocks.push({ type: 'h1', text: line.slice(2) });
-    else if (line.startsWith('## ')) blocks.push({ type: 'h2', text: line.slice(3) });
-    else if (line.startsWith('### ')) blocks.push({ type: 'h3', text: line.slice(4) });
-    else if (line.startsWith('> ')) blocks.push({ type: 'quote', text: line.slice(2) });
-    else if (line.startsWith('- ') || line.startsWith('* ')) blocks.push({ type: 'li', text: line.slice(2) });
-    else blocks.push({ type: 'p', text: line });
-  }
-  if (codeBuf.length > 0) {
-    blocks.push({ type: 'code', text: codeBuf.join('\n') });
-  }
-
   return (
-    <div className="space-y-1.5 text-[11px] leading-relaxed text-slate-300">
-      {blocks.map((b, i) => {
-        if (b.type === 'h1') {
-          return (
-            <h4 key={i} className="text-xs font-semibold text-white pt-1">
-              {b.text}
-            </h4>
-          );
-        }
-        if (b.type === 'h2') {
-          return (
-            <h5 key={i} className="text-[11px] font-semibold text-sky-300 pt-2 border-t border-slate-800/70">
-              {b.text}
-            </h5>
-          );
-        }
-        if (b.type === 'h3') {
-          return (
-            <h6 key={i} className="text-[11px] font-medium text-slate-100 pt-1">
-              {b.text}
-            </h6>
-          );
-        }
-        if (b.type === 'code') {
-          return (
-            <pre
-              key={i}
-              className="p-2 rounded bg-[#050505] border border-white/10 text-[10px] font-mono text-white/80 overflow-x-auto whitespace-pre"
-            >
-              {b.text}
-            </pre>
-          );
-        }
-        if (b.type === 'quote') {
-          return (
-            <div key={i} className="pl-2 border-l-2 border-sky-500/50 text-slate-400 text-[10px]">
-              {b.text}
-            </div>
-          );
-        }
-        if (b.type === 'li') {
-          return (
-            <div key={i} className="pl-2.5 relative text-slate-300">
-              <span className="absolute left-0 text-sky-400">·</span>
-              <span>{b.text}</span>
-            </div>
-          );
-        }
-        return (
-          <p key={i} className="text-slate-300 break-words">
-            {b.text}
-          </p>
-        );
-      })}
+    <div className="space-y-2 text-[11.5px] leading-relaxed text-slate-300">
+      <ReactMarkdown
+        components={{
+          h1: ({ children }) => <h4 className="text-sm font-semibold text-white pt-1 pb-1.5 border-b border-white/10">{children}</h4>,
+          h2: ({ children }) => <h5 className="text-xs font-semibold text-sky-300 pt-3 border-t border-slate-800/70">{children}</h5>,
+          h3: ({ children }) => <h6 className="text-[11.5px] font-medium text-slate-100 pt-1.5">{children}</h6>,
+          p: ({ children }) => <p className="text-slate-300 my-1.5 break-words">{children}</p>,
+          ul: ({ children }) => <ul className="list-disc pl-4 my-1.5 space-y-1 text-slate-300">{children}</ul>,
+          ol: ({ children }) => <ol className="list-decimal pl-4 my-1.5 space-y-1 text-slate-300">{children}</ol>,
+          li: ({ children }) => <li className="leading-relaxed">{children}</li>,
+          blockquote: ({ children }) => (
+            <blockquote className="pl-2.5 border-l-2 border-sky-500/50 text-slate-400 text-[11px] my-2">{children}</blockquote>
+          ),
+          strong: ({ children }) => <strong className="font-semibold text-white">{children}</strong>,
+          em: ({ children }) => <em className="italic text-slate-200">{children}</em>,
+          a: ({ href, children }) => (
+            <a href={href} target="_blank" rel="noopener noreferrer" className="text-sky-300 hover:underline">
+              {children}
+            </a>
+          ),
+          code: ({ className, children }) =>
+            className ? (
+              <code className="block font-mono text-[10px] text-white/85 whitespace-pre">{children}</code>
+            ) : (
+              <code className="font-mono text-[10.5px] text-sky-200 bg-white/[0.08] px-1 py-0.5 rounded">{children}</code>
+            ),
+          pre: ({ children }) => (
+            <pre className="p-2 rounded bg-[#050505] border border-white/10 overflow-x-auto my-2">{children}</pre>
+          ),
+        }}
+      >
+        {content}
+      </ReactMarkdown>
     </div>
   );
 }
 
-export function DocsWorkbenchPanel() {
+interface DocsWorkbenchPanelProps {
+  getIdToken?: () => Promise<string | null>;
+}
+
+export function DocsWorkbenchPanel({ getIdToken }: DocsWorkbenchPanelProps) {
   const [audit, setAudit] = useState<DocAuditReport | null>(null);
   const [loading, setLoading] = useState(true);
   const [busyAction, setBusyAction] = useState<string | null>(null);
@@ -160,11 +107,19 @@ export function DocsWorkbenchPanel() {
   const [docContent, setDocContent] = useState<string>('');
   const [docLoading, setDocLoading] = useState<boolean>(false);
 
+  const authHeaders = useCallback(async (extra?: Record<string, string>): Promise<Record<string, string>> => {
+    const token = getIdToken ? await getIdToken() : null;
+    const headers: Record<string, string> = { ...(extra || {}) };
+    if (token) headers.Authorization = `Bearer ${token}`;
+    return headers;
+  }, [getIdToken]);
+
   const fetchDocFile = useCallback(async (relPath: string) => {
     setSelectedDocPath(relPath);
     setDocLoading(true);
     try {
-      const res = await fetch(`/api/docs/file?path=${encodeURIComponent(relPath)}`);
+      const headers = await authHeaders();
+      const res = await fetch(`/api/docs/file?path=${encodeURIComponent(relPath)}`, { headers });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Failed to read document.');
       setDocContent(data.content || '');
@@ -174,13 +129,14 @@ export function DocsWorkbenchPanel() {
     } finally {
       setDocLoading(false);
     }
-  }, []);
+  }, [authHeaders]);
 
   const loadStatus = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch('/api/docs/status');
+      const headers = await authHeaders();
+      const res = await fetch('/api/docs/status', { headers });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Failed to load documentation status.');
       setAudit(data as DocAuditReport);
@@ -189,7 +145,7 @@ export function DocsWorkbenchPanel() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [authHeaders]);
 
   useEffect(() => {
     void loadStatus();
@@ -201,7 +157,8 @@ export function DocsWorkbenchPanel() {
     setError(null);
     setStatusMessage(null);
     try {
-      const res = await fetch('/api/docs/scan', { method: 'POST' });
+      const headers = await authHeaders();
+      const res = await fetch('/api/docs/scan', { method: 'POST', headers });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Scan failed.');
       setAudit(data as DocAuditReport);
@@ -218,9 +175,10 @@ export function DocsWorkbenchPanel() {
     setError(null);
     setStatusMessage(null);
     try {
+      const headers = await authHeaders({ 'Content-Type': 'application/json' });
       const res = await fetch('/api/docs/sync', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify({ bumpVersion }),
       });
       const data = await res.json();
@@ -240,9 +198,10 @@ export function DocsWorkbenchPanel() {
     setError(null);
     setStatusMessage(null);
     try {
+      const headers = await authHeaders({ 'Content-Type': 'application/json' });
       const res = await fetch('/api/docs/bump', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify({ level }),
       });
       const data = await res.json();
@@ -259,9 +218,10 @@ export function DocsWorkbenchPanel() {
 
   const handleSchedulerPatch = async (patch: { enabled?: boolean; intervalHours?: number; autoBump?: boolean }) => {
     try {
+      const headers = await authHeaders({ 'Content-Type': 'application/json' });
       const res = await fetch('/api/docs/config', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify(patch),
       });
       const data = await res.json();

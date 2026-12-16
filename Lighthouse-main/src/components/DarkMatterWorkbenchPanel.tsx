@@ -1157,13 +1157,13 @@ export function DarkMatterWorkbenchPanel({ catalog, onFlyToObject }: DarkMatterW
       <div className="space-y-1.5 border-b border-white/10 pb-3">
         <div className="flex items-center gap-2 text-sky-300 text-[10.5px] font-mono tracking-wider uppercase">
           <Orbit className="w-3.5 h-3.5" />
-          <span>Algorithmic WebGL Physics &amp; Dark Matter Lab</span>
+          <span>Anti Matter Lab</span>
         </div>
         <h2 className="text-[18px] font-light text-white leading-snug">
           Relativistic Streaks, Halos, Lensing &amp; Helical Sol
         </h2>
         <p className="text-[11.5px] text-slate-400 leading-relaxed">
-          Equation-driven Three.js light-streak simulations: compare flat dark-matter velocities against Keplerian decay, trace null-geodesic Einstein rings, or inspect Sol&apos;s moving 3D helical vortex.
+          Real-time relativistic physics simulations: compare flat dark-matter velocities against Keplerian decay, trace null-geodesic Einstein rings, or inspect Sol&apos;s moving 3D helical vortex.
         </p>
       </div>
 
