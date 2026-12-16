@@ -3,10 +3,35 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <script>
+      // Global safety guard for window.fetch property setters in sandboxed/iframe environments
+      (function() {
+        try {
+          var origFetch = window.fetch;
+          var currentFetch = origFetch;
+          var desc = Object.getOwnPropertyDescriptor(window, 'fetch') ||
+                     Object.getOwnPropertyDescriptor(Window.prototype, 'fetch') ||
+                     (window.constructor && Object.getOwnPropertyDescriptor(window.constructor.prototype, 'fetch'));
+          if (desc && !desc.set) {
+            Object.defineProperty(window, 'fetch', {
+              get: function() { return currentFetch; },
+              set: function(val) {
+                if (this === window) {
+                  currentFetch = val;
+                } else {
+                  Object.defineProperty(this, 'fetch', { value: val, writable: true, configurable: true, enumerable: true });
+                }
+              },
+              configurable: true,
+              enumerable: true
+            });
+          }
+        } catch (e) {}
+      })();
+    </script>
     <link rel="icon" type="image/png" sizes="32x32" href="/brand/favicon-32.png">
     <link rel="apple-touch-icon" href="/brand/apple-touch-icon.png">
     <title>ARTIFACT VIRTUAL | R&D SYSTEMS</title>
-    <script src="https://cdn.tailwindcss.com?plugins=typography"></script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -44,7 +69,6 @@
             background: var(--bg);
         }
         
-        /* Global scrollbar hide */
         ::-webkit-scrollbar {
             display: none !important;
             width: 0 !important;
@@ -55,7 +79,6 @@
             scrollbar-width: none !important;
         }
 
-        /* Post-modern typography treatments */
         .text-vertical {
             writing-mode: vertical-rl;
             text-orientation: mixed;
@@ -63,7 +86,6 @@
         .mix-difference {
             mix-blend-mode: difference;
         }
-        /* Grain effect */
         .grain::after {
             content: "";
             position: fixed;
@@ -89,42 +111,11 @@
             80% { transform:translate(3%, 35%) }
             90% { transform:translate(-10%, 10%) }
         }
-
-        /* Mercury Specifics */
-        .mercury-canvas {
-            filter: url(#viscosity);
-            opacity: 0.4;
-        }
-        .displace-text {
-            filter: url(#text-distort);
-        }
     </style>
-<link rel="stylesheet" href="/index.css">
-    <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-9245327027151366"
-         crossorigin="anonymous"></script>
+    <link rel="stylesheet" href="/index.css">
 </head>
 <body class="grain">
-    <!-- SVG Filters for Mercurial effects -->
-    <svg style="position: absolute; width: 0; height: 0;">
-        <defs>
-            <filter id="viscosity">
-                <feTurbulence type="fractalNoise" baseFrequency="0.01" numOctaves="3" result="noise" seed="2">
-                    <animate attributeName="baseFrequency" dur="30s" values="0.01;0.015;0.01" repeatCount="indefinite" />
-                </feTurbulence>
-                <feDisplacementMap in="SourceGraphic" in2="noise" scale="80" xChannelSelector="R" yChannelSelector="G" />
-                <feGaussianBlur stdDeviation="5" />
-            </filter>
-            
-            <filter id="text-distort">
-                <feTurbulence type="turbulence" baseFrequency="0.02" numOctaves="2" result="warp" />
-                <feDisplacementMap in="SourceGraphic" in2="warp" scale="0" result="distort">
-                    <animate id="distort-anim" attributeName="scale" dur="0.2s" values="0;15;0" begin="indefinite" />
-                </feDisplacementMap>
-            </filter>
-        </defs>
-    </svg>
-
     <div id="root"></div>
-<script type="module" src="/index.tsx"></script>
+    <script type="module" src="/index.tsx"></script>
 </body>
 </html>

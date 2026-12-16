@@ -108,7 +108,7 @@ const NetworkChart: React.FC<NetworkChartProps> = ({ onNodeClick }) => {
     // Hover interactions
     const linkedByIndex: Record<string, boolean> = {};
     links.forEach(d => {
-      linkedByIndex[`${(d.source as Node).id},${(d.target as Node).id}`] = true;
+      linkedByIndex[`${(d.source as any).id},${(d.target as any).id}`] = true;
     });
 
     function isConnected(a: Node, b: Node) {
@@ -141,10 +141,10 @@ const NetworkChart: React.FC<NetworkChartProps> = ({ onNodeClick }) => {
 
     simulation.on("tick", () => {
       link
-        .attr("x1", d => (d.source as Node).x!)
-        .attr("y1", d => (d.source as Node).y!)
-        .attr("x2", d => (d.target as Node).x!)
-        .attr("y2", d => (d.target as Node).y!);
+        .attr("x1", d => (d.source as any).x!)
+        .attr("y1", d => (d.source as any).y!)
+        .attr("x2", d => (d.target as any).x!)
+        .attr("y2", d => (d.target as any).y!);
 
       nodeGroup
         .attr("transform", d => `translate(${d.x},${d.y})`);

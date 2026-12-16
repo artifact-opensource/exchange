@@ -77,6 +77,10 @@ export const CATEGORY_KEYWORDS: Record<ResearchCategory, string[]> = {
     "denial of service", "ddos", "mitm", "phishing",
     "zero-day", "patch", "cve", "security advisory",
   ],
+  "Legal": [
+    "privacy", "terms", "legal", "policy", "agreement",
+    "regulatory", "compliance", "law", "statute", "jurisdiction",
+  ],
   "Uncategorized": [],
 };
 export function autoCategorize(title: string, content?: string): ResearchCategory {
@@ -1870,6 +1874,7 @@ export const CATEGORY_COLORS: Record<ResearchCategory, string> = {
   "Consciousness/Philosophy": "#f59e0b",
   "Tokenomics": "#ec4899",
   "Security": "#ef4444",
+  "Legal": "#64748b",
   "Uncategorized": "#6b7280",
 };
 export const CATEGORY_LABELS: Record<ResearchCategory, string> = {
@@ -1879,5 +1884,6 @@ export const CATEGORY_LABELS: Record<ResearchCategory, string> = {
   "Consciousness/Philosophy": "Consciousness & Philosophy",
   "Tokenomics": "Tokenomics",
   "Security": "Security",
+  "Legal": "Legal & Compliance",
   "Uncategorized": "Uncategorized",
 };

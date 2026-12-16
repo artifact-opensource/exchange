@@ -1,5 +1,9 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { useAccount, useWriteContract } from 'wagmi';
+import { useAccount, useWriteContract, useSendTransaction, useSwitchChain, useBalance } from 'wagmi';
+import { base } from 'wagmi/chains';
+import { useWeb3Modal } from '@web3modal/wagmi/react';
+import { parseEther, formatEther, formatUnits } from 'viem';
+import { Wallet, AlertTriangle, CheckCircle2, ExternalLink, Copy, Check, ArrowRight } from 'lucide-react';
 import {
   TIERS, TierId, METRICS, Banded, Band, DOC_LIBRARY, KANBAN,
   PAYMENT, fmtMetric,
@@ -521,80 +525,338 @@ function PillarRoom({ member, myVotes, token }: { member: Member; myVotes: Recor
 
 function PaymentModal({ tier, token, onClose, onSubmitted }: { tier: TierId; token: string; onClose: () => void; onSubmitted: () => void }) {
   const t = TIERS[tier as 'backer' | 'pillar'];
-  const { address, chain } = useAccount();
+  const { address, isConnected, chain } = useAccount();
+  const { open: openConnectModal } = useWeb3Modal();
+  const { switchChainAsync, isPending: isSwitching } = useSwitchChain();
   const { writeContractAsync } = useWriteContract();
+  const { sendTransactionAsync } = useSendTransaction();
+
+  // Live on-chain balances on Base
+  const { data: ethBalance, refetch: refetchEth } = useBalance({
+    address,
+    chainId: base.id,
+  });
+  const { data: usdcBalance, refetch: refetchUsdc } = useBalance({
+    address,
+    token: USDC_BASE,
+    chainId: base.id,
+  });
+
   const [method, setMethod] = useState<'crypto' | 'iban'>('crypto');
+  const [tokenChoice, setTokenChoice] = useState<'USDC' | 'ETH'>('USDC');
   const [reference, setReference] = useState('');
   const [msg, setMsg] = useState('');
-  const [busy, setBusy] = useState(false);
+  const [txHash, setTxHash] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+  const [statusStage, setStatusStage] = useState<'idle' | 'switching' | 'signing' | 'broadcasting' | 'done'>('idle');
 
+  // Estimates: USDC is exact $; ETH estimated at ~$2,500/ETH
   const usdcPrice = BigInt(Math.round(t.priceUSD * 1_000_000)); // USDC 6dp
+  const estimatedEth = (t.priceUSD / 2500).toFixed(4); // e.g. 0.0800 ETH for $200
+  const [ethAmountInput, setEthAmountInput] = useState(estimatedEth);
 
-  const payUSDC = async () => {
-    setBusy(true); setMsg('');
-    try {
-      const tx = await writeContractAsync({
-        address: USDC_BASE,
-        abi: ERC20_ABI,
-        functionName: 'transfer',
-        args: [TREASURY, usdcPrice],
-      });
-      setReference(tx);
-      setMsg('Transaction broadcast — submitting hash for verification…');
-      await submitClaim(tx);
-    } catch (e: any) {
-      setMsg(e?.shortMessage || e?.message || 'wallet rejected / wrong network — switch to Base and retry');
+  const isWrongChain = isConnected && chain?.id !== base.id;
+
+  const ensureBaseChain = async (): Promise<boolean> => {
+    if (!isConnected) {
+      openConnectModal();
+      return false;
     }
-    setBusy(false);
+    if (chain?.id !== base.id) {
+      try {
+        setStatusStage('switching');
+        setMsg('Requesting network switch to Base Mainnet (8453)…');
+        await switchChainAsync({ chainId: base.id });
+        return true;
+      } catch (err: any) {
+        setMsg(err?.shortMessage || err?.message || 'Please switch network to Base in your wallet.');
+        setStatusStage('idle');
+        return false;
+      }
+    }
+    return true;
+  };
+
+  const handlePayCrypto = async () => {
+    setMsg('');
+    const onBase = await ensureBaseChain();
+    if (!onBase) return;
+
+    try {
+      setStatusStage('signing');
+      let hash = '';
+
+      if (tokenChoice === 'USDC') {
+        setMsg(`Requesting approval to transfer ${t.priceUSD} USDC to Treasury on Base…`);
+        hash = await writeContractAsync({
+          chainId: base.id,
+          address: USDC_BASE,
+          abi: ERC20_ABI,
+          functionName: 'transfer',
+          args: [TREASURY, usdcPrice],
+        } as any);
+      } else {
+        const valWei = parseEther(ethAmountInput || estimatedEth);
+        setMsg(`Requesting confirmation to send ${ethAmountInput} ETH to Treasury on Base…`);
+        hash = await sendTransactionAsync({
+          chainId: base.id,
+          to: TREASURY,
+          value: valWei,
+        });
+      }
+
+      setStatusStage('broadcasting');
+      setTxHash(hash);
+      setReference(hash);
+      setMsg(`Transaction broadcast: ${hash.slice(0, 10)}…${hash.slice(-8)}. Submitting claim…`);
+
+      // Auto-submit claim with transaction hash
+      await submitClaim(hash);
+      setStatusStage('done');
+      refetchEth();
+      refetchUsdc();
+    } catch (err: any) {
+      setStatusStage('idle');
+      const errStr = String(err?.shortMessage || err?.message || err || '');
+      if (errStr.includes('User rejected') || errStr.includes('denied') || errStr.includes('rejected')) {
+        setMsg('Transaction signature was cancelled in your wallet.');
+      } else if (errStr.includes('insufficient funds') || errStr.includes('exceeds balance')) {
+        setMsg(`Insufficient ${tokenChoice} or ETH gas balance on Base Mainnet to complete this transaction.`);
+      } else {
+        setMsg(err?.shortMessage || err?.message || 'Transaction could not be completed on-chain. Please verify wallet state.');
+      }
+    }
   };
 
   const submitClaim = async (ref?: string) => {
+    const claimRef = ref ?? reference;
+    if (!claimRef.trim()) return;
     const d = await api('claim_payment', {
-      tier, method: ref?.startsWith('0x') ? 'crypto' : method,
-      reference: ref ?? reference,
+      tier,
+      method: claimRef.startsWith('0x') ? 'crypto' : method,
+      reference: claimRef,
     }, token);
-    setMsg(d.ok ? `✓ ${d.message}` : d.error || 'submission failed');
-    if (d.ok) setTimeout(onSubmitted, 1800);
+
+    if (d.ok) {
+      setMsg(`✓ ${d.message}`);
+      setTimeout(onSubmitted, 2000);
+    } else {
+      setMsg(d.error || 'Submission could not be recorded.');
+    }
+  };
+
+  const copyTxHash = () => {
+    if (txHash) {
+      navigator.clipboard.writeText(txHash);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    }
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm" onClick={onClose}>
-      <div className="w-full max-w-lg border border-white/15 bg-[#050510] p-6 space-y-5" onClick={(e) => e.stopPropagation()}>
-        <div className="flex items-center justify-between">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md overflow-y-auto" onClick={onClose}>
+      <div className="w-full max-w-xl border border-white/15 bg-[#050510] p-6 sm:p-7 space-y-5 my-8 shadow-2xl relative" onClick={(e) => e.stopPropagation()}>
+        {/* Header */}
+        <div className="flex items-center justify-between border-b border-white/10 pb-4">
           <div>
-            <h3 className="text-lg font-black">UPGRADE — {t.name}</h3>
-            <p className="font-mono text-[10px] text-white/40 uppercase">{t.cadence} · ${t.priceUSD} USD equivalent</p>
+            <div className="flex items-center gap-2">
+              <span className="w-2 h-2 rounded-full bg-emerald-400"></span>
+              <h3 className="text-xl font-black uppercase tracking-tight text-white">UPGRADE — {t.name}</h3>
+            </div>
+            <p className="font-mono text-[10px] text-white/50 uppercase tracking-widest mt-0.5">
+              {t.cadence} · ${t.priceUSD} USD equivalent · Base Settlement
+            </p>
           </div>
-          <button onClick={onClose} className="text-white/40 hover:text-white text-xl leading-none">×</button>
+          <button onClick={onClose} className="text-white/40 hover:text-white text-2xl leading-none px-2 py-1">×</button>
         </div>
 
+        {/* Method switcher */}
         <div className="flex border border-white/10 overflow-hidden font-mono text-[10px] tracking-widest">
           {(['crypto', 'iban'] as const).map((m) => (
-            <button key={m} onClick={() => setMethod(m)}
-              className={`flex-1 py-2.5 transition-colors ${method === m ? 'bg-white text-black' : 'text-white/50 hover:text-white'}`}>
-              {m === 'crypto' ? 'PAY WITH CRYPTO' : 'PAY WITH IBAN'}
+            <button
+              key={m}
+              onClick={() => setMethod(m)}
+              className={`flex-1 py-2.5 transition-colors ${method === m ? 'bg-white text-black font-bold' : 'text-white/50 hover:text-white'}`}
+            >
+              {m === 'crypto' ? '⚡ NATIVE WEB3 (BASE)' : '🏦 WIRE / IBAN'}
             </button>
           ))}
         </div>
 
         {method === 'crypto' ? (
-          <div className="space-y-3 text-sm">
-            <div className="border border-sky-300/25 bg-sky-300/[0.05] p-4 space-y-2 font-mono text-[11px]">
-              <p className="text-white/50">NETWORK: <span className="text-sky-200">{PAYMENT.crypto.network}</span></p>
-              <p className="break-all text-white/80">ADDRESS: <span className="select-all text-sky-200">{PAYMENT.crypto.evmAddress}</span></p>
-              <p className="text-white/50">BASE NAME: <span className="text-sky-200">{PAYMENT.crypto.ensBase}</span></p>
-              <p className="text-white/50">AMOUNT: <span className="text-sky-200">${t.priceUSD} in ETH/USDC at spot</span></p>
+          <div className="space-y-4">
+            {/* Treasury info box */}
+            <div className="border border-sky-400/20 bg-sky-400/[0.04] p-4 space-y-2 font-mono text-[11px]">
+              <div className="flex justify-between items-center text-white/50">
+                <span>SETTLEMENT:</span>
+                <span className="text-emerald-400 font-bold uppercase tracking-wider">Base Mainnet (8453)</span>
+              </div>
+              <div className="flex justify-between items-center text-white/50">
+                <span>TREASURY ENS:</span>
+                <span className="text-sky-200 font-bold">{PAYMENT.crypto.ensBase}</span>
+              </div>
+              <div className="flex flex-col text-white/50 pt-1">
+                <span>RECIPIENT ADDRESS:</span>
+                <span className="select-all text-sky-200 break-all text-[10px] font-bold mt-0.5">{TREASURY}</span>
+              </div>
             </div>
-            {address ? (
-              <>
-                <button onClick={payUSDC} disabled={busy}
-                  className="w-full h-11 bg-white hover:bg-white/85 disabled:opacity-40 text-black font-mono text-[11px] font-bold tracking-[0.2em] transition-colors">
-                  {busy ? 'BROADCASTING…' : `ONE-CLICK PAY $${t.priceUSD} USDC (BASE)`}
+
+            {/* Network check banner */}
+            {isWrongChain && (
+              <div className="border border-amber-500/40 bg-amber-500/10 p-3.5 flex flex-col sm:flex-row items-center justify-between gap-3">
+                <div className="flex items-center gap-2 text-amber-300 font-mono text-[10px]">
+                  <AlertTriangle className="w-4 h-4 shrink-0 text-amber-400" />
+                  <span>Wallet is on {chain?.name || `Chain ID ${chain?.id}`}. Base Mainnet (8453) is required.</span>
+                </div>
+                <button
+                  onClick={() => switchChainAsync({ chainId: base.id })}
+                  disabled={isSwitching}
+                  className="w-full sm:w-auto px-4 py-2 bg-amber-400 hover:bg-amber-300 text-black font-mono text-[10px] font-bold tracking-widest shrink-0 transition-colors"
+                >
+                  {isSwitching ? 'SWITCHING…' : 'SWITCH TO BASE'}
                 </button>
-                <p className="text-center font-mono text-[9px] text-white/30">connected: {address.slice(0, 8)}…{address.slice(-6)} · chain {chain?.id}</p>
-              </>
+              </div>
+            )}
+
+            {/* Connection Status & Wallet Action */}
+            {!isConnected ? (
+              <div className="border border-white/10 bg-white/[0.02] p-5 text-center space-y-3">
+                <p className="font-mono text-[11px] text-white/70">
+                  Connect your Web3 wallet (MetaMask, Coinbase, Phantom, WalletConnect) to proceed with on-chain checkout.
+                </p>
+                <button
+                  onClick={() => openConnectModal()}
+                  className="w-full py-3 bg-white hover:bg-neutral-200 text-black font-mono text-[11px] font-bold tracking-[0.25em] transition-colors flex items-center justify-center gap-2"
+                >
+                  <Wallet className="w-4 h-4" />
+                  <span>CONNECT WALLET</span>
+                </button>
+              </div>
             ) : (
-              <p className="text-center font-mono text-[10px] text-white/35">Use CONNECT_WALLET on the exchange home to enable one-click USDC — or pay manually from any wallet/exchange below.</p>
+              <div className="space-y-3">
+                {/* Token Choice Selector */}
+                <div className="flex items-center gap-2">
+                  <span className="font-mono text-[10px] uppercase tracking-wider text-white/40">Select Asset:</span>
+                  <div className="flex border border-white/15 rounded overflow-hidden font-mono text-[10px]">
+                    <button
+                      onClick={() => setTokenChoice('USDC')}
+                      className={`px-3 py-1.5 transition-colors ${tokenChoice === 'USDC' ? 'bg-sky-400 text-black font-bold' : 'text-white/60 hover:text-white'}`}
+                    >
+                      USDC (Base)
+                    </button>
+                    <button
+                      onClick={() => setTokenChoice('ETH')}
+                      className={`px-3 py-1.5 transition-colors ${tokenChoice === 'ETH' ? 'bg-sky-400 text-black font-bold' : 'text-white/60 hover:text-white'}`}
+                    >
+                      ETH (Base)
+                    </button>
+                  </div>
+                </div>
+
+                {/* Live balance indicator */}
+                <div className="flex justify-between items-center font-mono text-[10px] text-white/40 bg-white/[0.02] px-3 py-2 border border-white/5">
+                  <div className="flex items-center gap-2">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+                    <span className="text-white/70">Connected: {address?.slice(0, 6)}…{address?.slice(-4)}</span>
+                  </div>
+                  <div>
+                    {tokenChoice === 'USDC' ? (
+                      <span>Balance: {usdcBalance ? `${Number(formatUnits(usdcBalance.value, usdcBalance.decimals)).toFixed(2)} USDC` : 'Loading…'}</span>
+                    ) : (
+                      <span>Balance: {ethBalance ? `${Number(formatEther(ethBalance.value)).toFixed(4)} ETH` : 'Loading…'}</span>
+                    )}
+                  </div>
+                </div>
+
+                {/* Amount input if ETH */}
+                {tokenChoice === 'ETH' && (
+                  <div className="space-y-1 font-mono text-[10px]">
+                    <div className="flex justify-between text-white/40">
+                      <span>ETH AMOUNT (Spot ~$2,500/ETH):</span>
+                      <button
+                        type="button"
+                        onClick={() => setEthAmountInput(estimatedEth)}
+                        className="text-sky-300 hover:underline"
+                      >
+                        Reset to default ({estimatedEth} ETH)
+                      </button>
+                    </div>
+                    <div className="relative">
+                      <input
+                        type="text"
+                        value={ethAmountInput}
+                        onChange={(e) => setEthAmountInput(e.target.value)}
+                        className="w-full h-10 px-3 border border-white/15 bg-white/[0.04] text-white font-mono text-xs focus:outline-none focus:border-sky-400"
+                        placeholder="0.08"
+                      />
+                      <span className="absolute right-3 top-2.5 text-white/40 text-xs">ETH</span>
+                    </div>
+                  </div>
+                )}
+
+                {/* Primary Action Button */}
+                <button
+                  onClick={handlePayCrypto}
+                  disabled={statusStage === 'signing' || statusStage === 'broadcasting'}
+                  className="w-full h-12 bg-white hover:bg-neutral-200 disabled:opacity-50 text-black font-mono text-[11px] font-bold tracking-[0.25em] transition-all flex items-center justify-center gap-2"
+                >
+                  {statusStage === 'signing' ? (
+                    <>
+                      <span className="w-2 h-2 rounded-full bg-black animate-ping" />
+                      <span>SIGN IN WALLET…</span>
+                    </>
+                  ) : statusStage === 'broadcasting' ? (
+                    <>
+                      <span className="w-2 h-2 rounded-full bg-black animate-pulse" />
+                      <span>CONFIRMING ON BASE…</span>
+                    </>
+                  ) : (
+                    <>
+                      <span>
+                        {tokenChoice === 'USDC'
+                          ? `ONE-CLICK PAY $${t.priceUSD} USDC (BASE)`
+                          : `ONE-CLICK PAY ${ethAmountInput} ETH (BASE)`}
+                      </span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </>
+                  )}
+                </button>
+              </div>
+            )}
+
+            {/* Broadcast receipt card */}
+            {txHash && (
+              <div className="border border-emerald-500/40 bg-emerald-500/10 p-4 space-y-2 font-mono text-[11px]">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2 text-emerald-300 font-bold">
+                    <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+                    <span>ON-CHAIN TRANSACTION BROADCAST</span>
+                  </div>
+                  <button
+                    onClick={copyTxHash}
+                    className="flex items-center gap-1 text-[10px] text-white/60 hover:text-white border border-white/10 px-2 py-0.5 rounded"
+                  >
+                    {copied ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+                    <span>{copied ? 'COPIED' : 'COPY'}</span>
+                  </button>
+                </div>
+                <p className="break-all text-white/70 text-[10px] font-mono select-all bg-black/40 p-2 border border-white/5">
+                  {txHash}
+                </p>
+                <div className="flex items-center gap-4 pt-1">
+                  <a
+                    href={`https://basescan.org/tx/${txHash}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1.5 text-sky-300 underline hover:text-sky-200 text-[10px]"
+                  >
+                    <span>VIEW ON BASESCAN</span>
+                    <ExternalLink className="w-3 h-3" />
+                  </a>
+                  <span className="text-white/30 text-[10px]">·</span>
+                  <span className="text-emerald-300/80 text-[10px]">Claim submitted for verification</span>
+                </div>
+              </div>
             )}
           </div>
         ) : (
@@ -605,29 +867,48 @@ function PaymentModal({ tier, token, onClose, onSubmitted }: { tier: TierId; tok
           </div>
         )}
 
-        <div className="space-y-2">
-          <label className="font-mono text-[10px] tracking-widest text-white/40 uppercase">Verification reference (tx hash / wire ref)</label>
-          <input value={reference} onChange={(e) => setReference(e.target.value)} placeholder="0x… or bank reference"
-            className="w-full h-11 px-4 border border-white/10 bg-white/5 text-sm font-mono placeholder-white/25 focus:outline-none focus:border-sky-300/50" />
-          <button onClick={() => submitClaim()} disabled={!reference.trim() || busy}
-            className="w-full h-11 border border-emerald-400/40 bg-emerald-400/15 text-emerald-200 font-mono text-[11px] tracking-[0.2em] hover:bg-emerald-400/25 disabled:opacity-40 transition-colors">
+        {/* Verification reference input (manual fallback or auto-filled) */}
+        <div className="space-y-2 pt-2 border-t border-white/10">
+          <label className="font-mono text-[10px] tracking-widest text-white/40 uppercase">
+            Verification Reference (Tx Hash / Wire Ref)
+          </label>
+          <input
+            value={reference}
+            onChange={(e) => setReference(e.target.value)}
+            placeholder="0x… or wire confirmation code"
+            className="w-full h-11 px-4 border border-white/10 bg-white/5 text-sm font-mono placeholder-white/25 focus:outline-none focus:border-sky-300/50"
+          />
+          <button
+            onClick={() => submitClaim()}
+            disabled={!reference.trim() || statusStage === 'signing' || statusStage === 'broadcasting'}
+            className="w-full h-11 border border-emerald-400/40 bg-emerald-400/15 text-emerald-200 font-mono text-[11px] tracking-[0.2em] hover:bg-emerald-400/25 disabled:opacity-40 transition-colors"
+          >
             SUBMIT FOR VERIFICATION
           </button>
-          {msg && <p className="text-xs font-mono text-center pt-1 text-white/70">{msg}</p>}
-          <p className="text-[9px] font-mono text-white/25 text-center leading-relaxed">
+          {msg && (
+            <p className={`text-xs font-mono text-center pt-1 ${msg.startsWith('✓') ? 'text-emerald-400' : 'text-amber-300'}`}>
+              {msg}
+            </p>
+          )}
+          <p className="text-[9px] font-mono text-white/30 text-center leading-relaxed">
             Verification is human-reviewed (anti-fraud) — typically &lt;24h. Your dashboard unlocks automatically on approval.
           </p>
         </div>
-      </div>
 
-      {/* Investor Docs — centered animated button */}
-      <div className="flex items-center justify-center w-full py-8">
-        <a href="https://artifactvirtual.gitbook.io/home" target="_blank" rel="noopener noreferrer"
-          className="inline-flex items-center gap-3 px-8 py-4 border border-emerald-400/30 bg-emerald-500/5 hover:bg-emerald-400/10 rounded-full animate-pulse hover:animate-none transition-all duration-300 shadow-[0_0_30px_rgba(16,185,129,0.15)] hover:shadow-[0_0_50px_rgba(16,185,129,0.3)]">
-          <span className="font-mono text-[11px] tracking-[0.2em] font-bold text-emerald-300">Investor Docs</span>
-          <span className="font-mono text-emerald-300/60">→</span>
-        </a>
+        {/* Investor Docs Link cleanly integrated */}
+        <div className="pt-2 text-center border-t border-white/5">
+          <a
+            href="https://artifactvirtual.gitbook.io/home"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-2 text-emerald-400/80 hover:text-emerald-300 font-mono text-[10px] tracking-widest transition-colors uppercase"
+          >
+            <span>Read Investor Documentation</span>
+            <ExternalLink className="w-3 h-3" />
+          </a>
+        </div>
       </div>
     </div>
   );
 }
+

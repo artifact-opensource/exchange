@@ -14,18 +14,12 @@ export const fetchRepoDetails = async (fullName: string): Promise<GitHubRepo | n
   try {
     const response = await fetch(`/api/github/repo/${owner}/${repo}`);
     if (!response.ok) {
-      if (response.status === 404 || response.status === 403) {
-        if (response.status === 403) console.warn(`GitHub Rate Limit hit for ${fullName}`);
-        return null;
-      }
-      throw new Error(`Proxy error: ${response.status}`);
+      return null;
     }
     const data = await response.json();
     repoCache.set(fullName, { data, timestamp: Date.now() });
     return data;
   } catch (error) {
-    if (error instanceof Error && (error.message.includes('404') || error.message.includes('403'))) return null;
-    console.error(`Failed to fetch repo details for ${fullName}:`, error);
     return null;
   }
 };
@@ -41,18 +35,13 @@ export const fetchRepoContents = async (fullName: string, path: string = ''): Pr
   try {
     const response = await fetch(`/api/github/contents/${owner}/${repo}?path=${encodeURIComponent(path)}`);
     if (!response.ok) {
-      if (response.status === 404 || response.status === 403) {
-        return [];
-      }
-      throw new Error(`Proxy error: ${response.status}`);
+      return [];
     }
     const data = await response.json();
     const result = Array.isArray(data) ? data : [data];
     contentsCache.set(cacheKey, { data: result, timestamp: Date.now() });
     return result;
   } catch (error) {
-    if (error instanceof Error && (error.message.includes('404') || error.message.includes('403'))) return [];
-    console.error(`Failed to fetch repo contents for ${fullName}:`, error);
     return [];
   }
 };
@@ -60,11 +49,10 @@ export const fetchRepoContents = async (fullName: string, path: string = ''): Pr
 export const fetchTrendingRepositories = async (): Promise<GitHubRepo[]> => {
   try {
     const response = await fetch(`https://api.github.com/search/repositories?q=stars:>10000&sort=stars&order=desc&per_page=6`);
-    if (!response.ok) throw new Error(`GitHub API error: ${response.status}`);
+    if (!response.ok) return [];
     const data = await response.json();
-    return data.items as GitHubRepo[];
+    return (data.items || []) as GitHubRepo[];
   } catch (error) {
-    console.error("Failed to fetch trending GitHub data:", error);
     return [];
   }
 };

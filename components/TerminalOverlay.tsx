@@ -374,9 +374,11 @@ const TerminalOverlay: React.FC<TerminalOverlayProps> = ({ isOpen, onClose }) =>
                     ) : msg.tool_calls ? (
                       <div className="space-y-4">
                         {msg.content && (
-                          <ReactMarkdown className="prose prose-invert prose-sm max-w-none prose-a:text-indigo-300">
-                            {msg.content}
-                          </ReactMarkdown>
+                          <div className="prose prose-invert prose-sm max-w-none prose-a:text-indigo-300">
+                            <ReactMarkdown>
+                              {msg.content}
+                            </ReactMarkdown>
+                          </div>
                         )}
                         {msg.tool_calls.map((tc, idx) => (
                           <div
@@ -392,15 +394,17 @@ const TerminalOverlay: React.FC<TerminalOverlayProps> = ({ isOpen, onClose }) =>
                         ))}
                       </div>
                     ) : (
-                      <ReactMarkdown 
+                      <div 
                         className={`prose prose-invert prose-sm max-w-none 
                           ${msg.role === "user" 
                             ? "prose-p:text-blue-500 prose-headings:text-blue-500 prose-a:text-blue-300" 
                             : "prose-p:text-indigo-400 prose-headings:text-indigo-400 prose-a:text-indigo-300"} 
                           prose-pre:bg-black prose-pre:rounded-none prose-code:text-indigo-300`}
                       >
-                        {msg.content || ""}
-                      </ReactMarkdown>
+                        <ReactMarkdown>
+                          {msg.content || ""}
+                        </ReactMarkdown>
+                      </div>
                     )}
                   </div>
                 </div>

@@ -37,7 +37,7 @@ const ProjectCatalogue: React.FC<ProjectCatalogueProps> = ({ repoPaths, accentCo
         
         setRepos(results);
       } catch (e) {
-        console.error("Catalogue sync failed", e);
+        console.warn("Catalogue sync notice:", e);
       }
       setLoading(false);
     };

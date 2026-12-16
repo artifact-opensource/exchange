@@ -15,7 +15,7 @@ const NavigationOverlay: React.FC<NavigationOverlayProps> = ({ currentSection, o
     { id: SectionId.RD, label: 'RESEARCH & DEVELOPMENT' },
     { id: SectionId.ML, label: 'MACHINE LEARNING' },
     { id: SectionId.FT, label: 'FINANCIAL TECHNOLOGY' },
-    { id: SectionId.ST, label: 'SPACE TECHNOLOGY' },
+    { id: SectionId.ST, label: 'SPACE DIVISION' },
     { id: SectionId.IM, label: 'INVESTOR MANAGEMENT' },
     { id: SectionId.CATALOG, label: 'CATALOG' },
     { id: SectionId.CONTACT, label: 'CONTACT' }

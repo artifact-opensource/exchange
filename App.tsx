@@ -12,12 +12,11 @@ import InfoOverlay from "./components/InfoOverlay";
 import BlockchainHero from "./components/BlockchainHero";
 import LandingPage from "./components/LandingPage";
 import NodeMarkdownViewer from "./components/NodeMarkdownViewer";
-import SpaceDivision from "./components/SpaceDivision";
+import SpaceDivisionDimension from "./components/SpaceDivisionDimension";
 import InvestorPortalApp, { PortalBoundary } from "./components/InvestorPortal";
-import QuantumBackground from "./components/QuantumBackground";
 import CatalogDimension from "./components/CatalogDimension";
 import ContactDimension from "./components/ContactDimension";
-import { Web3Provider } from "./components/Web3Provider";
+import ConnectWalletButton from "./components/ConnectWalletButton";
 
 // Import dimension configs
 import { RESEARCH_CATALOG } from "./lib/research-data";
@@ -166,7 +165,10 @@ export default function App() {
       sections[scrollPosition] &&
       sections[scrollPosition] !== currentSection
     ) {
-      setCurrentSection(sections[scrollPosition]);
+      const nextSec = sections[scrollPosition];
+      setCurrentSection(nextSec);
+      const nextEl = document.getElementById(nextSec);
+      setIsHeaderVisible(!nextEl || nextEl.scrollTop <= 50);
     }
   }, [currentSection]);
 
@@ -193,33 +195,33 @@ export default function App() {
         behavior: "smooth",
       });
       setCurrentSection(section);
+      const nextEl = document.getElementById(section);
+      setIsHeaderVisible(!nextEl || nextEl.scrollTop <= 50);
     }
   };
 
   // Route split AFTER all hooks — hook order must be identical across renders
   if (route.startsWith("#/investors")) {
     return (
-      <>
-        <QuantumBackground />
-        <Web3Provider><PortalBoundary><InvestorPortalApp /></PortalBoundary></Web3Provider>
-      </>
+      <div className="min-h-screen w-full bg-[#030303]">
+        <PortalBoundary><InvestorPortalApp /></PortalBoundary>
+      </div>
     );
   }
 
   return (
     <RefreshContext.Provider value={{ triggerRefresh }}>
     <main className="relative w-full h-[100dvh] bg-[#030303] selection:bg-white selection:text-black touch-pan-x overflow-hidden">
-      <QuantumBackground />
       {/* Landing Page */}
-      <AnimatePresence>
+      <AnimatePresence mode="wait">
         {showLanding && (
-          <LandingPage onEnter={() => setShowLanding(false)} />
+          <LandingPage key="landing" onEnter={() => setShowLanding(false)} />
         )}
       </AnimatePresence>
 
-      {/* Precision Header */}
+      {/* Precision Header — identical across all dimensions */}
       <header
-        className={`fixed top-0 left-0 w-full p-6 md:p-12 flex justify-between items-start pointer-events-none transition-opacity duration-500 ${isSidebarOpen ? "z-[300] opacity-100" : `z-[90] ${isHeaderVisible ? "opacity-100" : "opacity-0"}`}`}
+        className={`fixed top-0 left-0 w-full p-6 md:p-12 flex justify-between items-start pointer-events-none transition-all duration-500 ${isSidebarOpen ? "z-[300] opacity-100 visible" : `z-[90] ${isHeaderVisible ? "opacity-100 visible" : "opacity-0 invisible"}`}`}
       >
         {/* SMART LOGO ICON */}
         <div
@@ -252,16 +254,19 @@ export default function App() {
           </div>
         </div>
 
-        <div className="pointer-events-auto flex items-center gap-6">
-          {/* Mobile Hamburger — animated morph; single toggle: same button opens & closes */}
+        <div className="pointer-events-auto flex items-center gap-3 md:gap-4">
+          <ConnectWalletButton />
           <MorphBurger open={isSidebarOpen} onClick={() => setIsSidebarOpen((o) => !o)} className="sm:hidden" />
         </div>
       </header>
 
-      {/* Standalone Terminal Button */}
       <button
         onClick={() => setIsTerminalOpen(true)}
-        className="fixed bottom-6 right-6 z-[100] group flex items-center justify-center bg-black/50 backdrop-blur-md border border-white/10 p-4 hover:border-white/40 transition-all outline-none rounded-full"
+        className={`fixed z-[100] group items-center justify-center bg-[#030303]/75 backdrop-blur-md border border-white/10 hover:border-white/40 transition-all outline-none rounded-full ${
+          currentSection === SectionId.ST
+            ? "hidden xl:flex bottom-3 right-4 px-3.5 py-2.5"
+            : "flex bottom-6 right-6 p-4"
+        }`}
       >
         <div className="flex items-center gap-3 text-white/60 group-hover:text-white">
           <span className="text-[10px] uppercase tracking-[0.4em] font-bold">
@@ -271,7 +276,6 @@ export default function App() {
         </div>
       </button>
 
-      {/* Main Horizontal Scroll Container */}
       <div
         ref={scrollContainerRef}
         onScroll={handleScroll}
@@ -288,7 +292,10 @@ export default function App() {
           transition={{ duration: 0.5, ease: [0.4, 0, 0.2, 1] }}
           className={`flex h-full w-fit transition-transform duration-700`}
         >
-          {dimensions.map((config) => (
+          {dimensions.map((config) =>
+            config.id === SectionId.ST ? (
+              <SpaceDivisionDimension key={config.id} accentColor={config.accentColor} />
+            ) : (
             <DimensionSection
               key={config.id}
               id={config.id}
@@ -299,23 +306,18 @@ export default function App() {
               sourceUrls={config.sourceUrls}
               isHero={config.id === SectionId.FT}
             >
-              {/* RD */}
               {config.id === SectionId.RD && (
                 <>
                   <Library onOpenPaper={() => { setIsSidebarOpen(false); setIsInfoOpen(false); setIsHeaderVisible(false); }} />
                   <RepoButtons />
                 </>
               )}
-
-              {/* FT — ledger + treasury/anvil + repos */}
               {config.id === SectionId.FT && (
                 <>
                   <BlockchainHero />
                   <RepoButtons />
                 </>
               )}
-
-              {/* ML */}
               {config.id === SectionId.ML && (
                 <ProjectCatalogue
                   accentColor={config.accentColor}
@@ -330,27 +332,6 @@ export default function App() {
                     })}
                 />
               )}
-
-              {/* ST — Space Tech Division + Edge / Hyperspace / Repo content */}
-              {config.id === SectionId.ST && (
-                <>
-                  <ProjectCatalogue
-                    accentColor={config.accentColor}
-                    repoPaths={config.sourceUrls
-                      .filter((url) => url.includes("github.com"))
-                      .map((url) => {
-                        const cleanUrl = url
-                          .replace("https://github.com/", "")
-                          .split("?")[0];
-                        const parts = cleanUrl.split("/");
-                        return `${parts[0]}/${parts[1]}`;
-                      })}
-                  />
-                  <SpaceDivision />
-                </>
-              )}
-
-              {/* IM — Investor Relations portal node */}
               {config.id === SectionId.IM && (
                 <div className="w-full h-full flex items-center justify-center px-4">
                   <div className="max-w-xl w-full border border-white/10 bg-black/40 backdrop-blur-md p-8 md:p-12 flex flex-col gap-6">
@@ -377,14 +358,11 @@ export default function App() {
                   </div>
                 </div>
               )}
-
-              {/* Catalog — Business Services Dimension */}
               {config.id === SectionId.CATALOG && <CatalogDimension />}
-
-              {/* Contact — Contact Dimension */}
               {config.id === SectionId.CONTACT && <ContactDimension />}
             </DimensionSection>
-          ))}
+            )
+          )}
         </motion.div>
       </div>
 
@@ -402,7 +380,6 @@ export default function App() {
 
       <InfoOverlay isOpen={isInfoOpen} onClose={() => setIsInfoOpen(false)} />
 
-      {/* AVA document viewer (open_document tool) */}
       {avaDoc && (
         <NodeMarkdownViewer
           nodeId={avaDoc.nodeId}
@@ -411,15 +388,16 @@ export default function App() {
         />
       )}
 
-      {/* Persistence Telemetry (Mobile Optimized) */}
-      <div className="fixed bottom-6 left-6 md:bottom-12 md:left-12 z-40 pointer-events-none opacity-20 hidden xs:block">
-        <div className="space-y-1 font-mono text-[7px] md:text-[8px] text-white tracking-[0.4em] uppercase">
-          <p>NET_STATUS: OK</p>
-          <p className="hidden md:block">
-            NODE: {dimensions.find((d) => d.id === currentSection)?.id}
-          </p>
+      {currentSection !== SectionId.ST && (
+        <div className="fixed bottom-6 left-6 md:bottom-12 md:left-12 z-40 pointer-events-none opacity-20 hidden xs:block">
+          <div className="space-y-1 font-mono text-[7px] md:text-[8px] text-white tracking-[0.4em] uppercase">
+            <p>NET_STATUS: OK</p>
+            <p className="hidden md:block">
+              NODE: {dimensions.find((d) => d.id === currentSection)?.id}
+            </p>
+          </div>
         </div>
-      </div>
+      )}
     </main>
     </RefreshContext.Provider>
   );

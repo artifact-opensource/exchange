@@ -1,0 +1,134 @@
+{
+  "version": "1.2.1",
+  "updatedAt": "2026-12-15T19:32:19.578Z",
+  "coveragePct": 100,
+  "trackedSourceCount": 30,
+  "docsCount": 12,
+  "sourceHashes": {
+    "scripts/docs-sync.ts": "51ec365e2e6fee2a",
+    "server.ts": "2753a6fed32eba92",
+    "server/astronomyIngestion.ts": "5a017bc3af272a40",
+    "server/cronAgent.ts": "cff00897c8a3568c",
+    "server/docsAutomation.ts": "76851b91bfaaa1bf",
+    "server/geminiService.ts": "c25dab78fd21539f",
+    "server/progressiveHarvester.ts": "884cd93cb9e8b97d",
+    "src/App.tsx": "883eeb7180c89ad9",
+    "src/components/BottomControlDock.tsx": "02f865270cea3ab7",
+    "src/components/DarkMatterWorkbenchPanel.tsx": "fa327105aaeffbca",
+    "src/components/DocsWorkbenchPanel.tsx": "e7f07a56f82012d7",
+    "src/components/KnowledgeMapView.tsx": "df96f0e916a06d95",
+    "src/components/ObservatoryHud.tsx": "5f3e4898594cc744",
+    "src/components/StarTravelPanel.tsx": "134ff8afc4f83b64",
+    "src/components/WorkbenchDrawer.tsx": "0d01e88a3d75cf70",
+    "src/data/seedCatalog.ts": "64f4faff1953ca59",
+    "src/engine/UniverseEngine.ts": "c3c9546692a7497c",
+    "src/engine/proceduralTextures.ts": "5d8462379d3c4585",
+    "src/engine/shaders.ts": "fedc3128df53a164",
+    "src/main.tsx": "30d02ee59cb65769",
+    "src/physics/orbitalPhysics.ts": "c0e7b78232fc056c",
+    "src/rag/indexedDbStore.ts": "4b04bc4be09a50c7",
+    "src/rag/similarityEngine.ts": "f2572d6b726ff1ca",
+    "src/rag/starTravel.ts": "0bb3005f30dead29",
+    "src/simulation/SimulationKernel.ts": "a9490903176bb7f3",
+    "src/simulation/agents.ts": "5d0309ccc7573e5c",
+    "src/simulation/economy.ts": "ccee7e89f8adbe7a",
+    "src/simulation/physics.ts": "4262a4fc63cdc351",
+    "src/simulation/types.ts": "21bb096ee29500a3",
+    "src/types/astronomy.ts": "2a9b85e6a4bcc01f"
+  },
+  "docHashes": {
+    "CHANGELOG.md": "6ad09c4da9a3b1f1",
+    "README.md": "c873f9423e0ae471",
+    "docs/ARCHITECTURE.md": "03f64ea28c276e40",
+    "docs/ASTROPHYSICS_AND_PHYSICS_ENGINE.md": "04c1976e91e8fd86",
+    "docs/AUTONOMOUS_AGENTS_AND_AUTOMATION.md": "b0c47f70b45785f5",
+    "docs/DATA_INGESTION_AND_APIS.md": "cb0e14e4615c93a3",
+    "docs/EXOTIC_PHENOMENA_AND_CATALOG.md": "7a451ab791291272",
+    "docs/GAMEPLAY_SIMULATION_FOUNDATION.md": "19b6bd181e92afb7",
+    "docs/INDEXEDDB_RAG_AND_SIMILARITY.md": "6ad12d0d8583fc18",
+    "docs/README.md": "28ba8c1e24285961",
+    "docs/RENDERING_AND_SHADERS.md": "861264cfd82d9988",
+    "docs/UX_AND_TOUCH_CONTROLS.md": "26848ac1212fc365"
+  },
+  "history": [
+    {
+      "version": "1.2.1",
+      "date": "2026-12-15",
+      "bump": "patch",
+      "summary": "Automated documentation sync & patch release (30 modules, 30 API routes, 11 GLSL shaders documented).",
+      "filesUpdated": [
+        "package.json",
+        "README.md",
+        "docs/README.md",
+        "CHANGELOG.md"
+      ]
+    },
+    {
+      "version": "1.2.0",
+      "date": "2026-12-15",
+      "bump": "minor",
+      "summary": "Automated documentation sync & minor release (30 modules, 30 API routes, 11 GLSL shaders documented).",
+      "filesUpdated": [
+        "package.json",
+        "README.md",
+        "docs/README.md",
+        "CHANGELOG.md"
+      ]
+    },
+    {
+      "version": "1.1.0",
+      "date": "2026-12-15",
+      "bump": "minor",
+      "summary": "Automated documentation sync & minor release (30 modules, 30 API routes, 11 GLSL shaders documented).",
+      "filesUpdated": [
+        "package.json",
+        "README.md",
+        "docs/README.md",
+        "CHANGELOG.md"
+      ]
+    },
+    {
+      "version": "1.0.3",
+      "date": "2026-12-15",
+      "bump": "patch",
+      "summary": "Automated documentation sync & patch release (30 modules, 30 API routes, 11 GLSL shaders documented).",
+      "filesUpdated": [
+        "package.json",
+        "README.md",
+        "docs/README.md",
+        "CHANGELOG.md"
+      ]
+    },
+    {
+      "version": "1.0.1",
+      "date": "2026-12-12",
+      "bump": "patch",
+      "summary": "Automated documentation sync & patch release (24 modules, 30 API routes, 10 GLSL shaders documented).",
+      "filesUpdated": [
+        "docs/README.md",
+        "package.json",
+        "README.md",
+        "CHANGELOG.md"
+      ]
+    },
+    {
+      "version": "1.0.0",
+      "date": "2026-12-11",
+      "bump": "none",
+      "summary": "Initial documentation manifest and SHA-256 baseline.",
+      "filesUpdated": [
+        "CHANGELOG.md",
+        "README.md",
+        "docs/ARCHITECTURE.md",
+        "docs/ASTROPHYSICS_AND_PHYSICS_ENGINE.md",
+        "docs/AUTONOMOUS_AGENTS_AND_AUTOMATION.md",
+        "docs/DATA_INGESTION_AND_APIS.md",
+        "docs/EXOTIC_PHENOMENA_AND_CATALOG.md",
+        "docs/INDEXEDDB_RAG_AND_SIMILARITY.md",
+        "docs/README.md",
+        "docs/RENDERING_AND_SHADERS.md",
+        "docs/UX_AND_TOUCH_CONTROLS.md"
+      ]
+    }
+  ]
+}

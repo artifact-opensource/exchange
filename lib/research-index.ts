@@ -14,9 +14,10 @@ export type ResearchCategory =
   | "Consciousness/Philosophy"
   | "Tokenomics"
   | "Security"
+  | "Legal"
   | "Uncategorized";
 
-export type ResearchSource = "IPFS" | "HuggingFace" | "GitHub" | "Local" | "Enterprise";
+export type ResearchSource = "IPFS" | "HuggingFace" | "GitHub" | "Local" | "Enterprise" | "Artifact Exchange";
 
 export interface ResearchItem {
   id: string;
@@ -70,6 +71,7 @@ export const CATEGORY_COLORS: Record<ResearchCategory, string> = {
   "Consciousness/Philosophy": "#F59E0B", // gold
   "Tokenomics": "#F97316",      // orange
   "Security": "#EF4444",        // red
+  "Legal": "#64748B",           // slate
   "Uncategorized": "#6B7280",   // gray
 };
 

@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { BASESCAN, basescanUrl } from '../lib/contracts';
+import ConnectWalletButton from './ConnectWalletButton';
 
 const BlockchainHero: React.FC = () => {
   const [mousePos, setMousePos] = useState({ x: 0, y: 0 });
@@ -173,8 +174,8 @@ const BlockchainHero: React.FC = () => {
 
       </div>
 
-      {/* Two action buttons — Treasury + Anvil */}
-      <div className="relative z-10 flex justify-center flex-wrap gap-4 md:gap-6 pt-10 md:pt-14">
+      {/* Action buttons — Treasury + Anvil + Web3 Connect */}
+      <div className="relative z-10 flex justify-center items-center flex-wrap gap-4 md:gap-6 pt-10 md:pt-14">
         <a href="https://arc.artifactvirtual.com/" target="_blank" rel="noreferrer" className="group flex items-center gap-3 border border-white/10 bg-white/[0.02] hover:bg-white/[0.06] hover:border-white/20 transition px-5 md:px-6 py-3 md:py-4">
           <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="text-white/70 group-hover:text-white transition-colors"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M12 12v6"/><path d="M8 16h8"/></svg>
           <span className="font-mono text-[10px] md:text-[11px] uppercase tracking-[0.25em] text-white/80 group-hover:text-white font-semibold">Treasury</span>
@@ -183,6 +184,7 @@ const BlockchainHero: React.FC = () => {
           <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="text-white/70 group-hover:text-white transition-colors"><path d="M10 2v8H6l6 8 6-8h-4V2h-4z"/></svg>
           <span className="font-mono text-[10px] md:text-[11px] uppercase tracking-[0.25em] text-white/80 group-hover:text-white font-semibold">Anvil · EOA Self-Custody</span>
         </a>
+        <ConnectWalletButton className="border border-white/10 bg-white/[0.02] hover:bg-white/[0.06] hover:border-white/20 transition p-3.5 md:p-4 rounded-none" />
       </div>
     </div>
   );

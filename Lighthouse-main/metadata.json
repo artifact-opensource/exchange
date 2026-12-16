@@ -1,0 +1,6 @@
+{
+  "name": "Lighthouse — Observable Universe Scale Explorer",
+  "description": "Lighthouse: high-fidelity WebGL2 cosmic scale simulation and orbital physics engine with IndexedDB RAG, astrophysical similarity mapping, live astronomy API ingestion, and an autonomous Gemini catalog expansion agent.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

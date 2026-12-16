@@ -146,7 +146,7 @@ export default function Library({ onOpenPaper }: { onOpenPaper?: () => void }) {
   }, [selected])
 
   useEffect(() => {
-    async function init() { try { await initDB(); await buildFullIndex(RESEARCH_CATALOG); const all = await searchIndex(''); setItems(all) } catch { setItems(RESEARCH_CATALOG.map(i => ({ ...i, indexedAt: Date.now(), userTags: [], aiTags: [], semanticScore: i.importance/10, colorCode: 'white', contextLayers: i.context ? [i.context.field, i.context.domain, i.context.specificTopic] : [] }))) } }
+    async function init() { try { await initDB(); await buildFullIndex(RESEARCH_CATALOG); const all = await searchIndex(''); setItems(all) } catch { setItems(RESEARCH_CATALOG.map(i => ({ ...i, indexedAt: Date.now(), userTags: [], aiTags: [], semanticScore: i.importance/10, colorCode: 'white', contextLayers: i.context ? [i.context.field, i.context.domain, i.context.specificTopic] : [], searchableText: i.title + ' ' + i.summary }))) } }
     init()
   }, [])
 
@@ -190,11 +190,15 @@ export default function Library({ onOpenPaper }: { onOpenPaper?: () => void }) {
         category: 'Legal',
         importance: 10,
         tags: ['legal'],
+        summary: meta,
+        date: new Date().toISOString().split('T')[0],
+        relatedIds: [],
         indexedAt: Date.now(),
         userTags: [],
         aiTags: [],
         semanticScore: 1,
         colorCode: 'white',
+        searchableText: meta,
       };
       openPaper(syntheticItem);
     };
