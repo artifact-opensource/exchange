@@ -26,10 +26,10 @@ const ProjectCatalogue: React.FC<ProjectCatalogueProps> = ({ repoPaths, accentCo
           return {
             id: Math.random(),
             name: repoName,
-            description: "CONNECTION_INTERRUPTED: Repository manifest unavailable. Node may be restricted or offline.",
+            description: "Project summary currently unavailable.",
             html_url: `https://github.com/${path}`,
             stargazers_count: 0,
-            language: "SYNC_OFFLINE",
+            language: "Repository",
             isFallback: true,
             full_name: path
           } as any;
@@ -48,7 +48,7 @@ const ProjectCatalogue: React.FC<ProjectCatalogueProps> = ({ repoPaths, accentCo
     return (
       <div className="flex items-center gap-4 py-12 md:py-20">
         <div className="w-8 h-[1px] bg-white/20 animate-pulse"></div>
-        <span className="text-[9px] font-mono text-white/20 uppercase tracking-widest animate-pulse">SYNCING_NETWORK_NODES...</span>
+        <span className="text-[9px] font-mono text-white/30 uppercase tracking-widest animate-pulse">LOADING PROJECTS...</span>
       </div>
     );
   }
@@ -91,14 +91,14 @@ const ProjectCatalogue: React.FC<ProjectCatalogueProps> = ({ repoPaths, accentCo
                 <div className="flex items-center gap-4 mt-2 opacity-30 group-hover:opacity-100 transition-opacity">
                    <span className="text-[8px] font-mono uppercase tracking-[0.2em]">{repo.language || 'ARTIFACT'}</span>
                    <div className="w-1 h-1 rounded-full bg-white/40"></div>
-                   <span className="text-[8px] font-mono uppercase tracking-[0.2em]">{repo.stargazers_count} NODES</span>
+                   <span className="text-[8px] font-mono uppercase tracking-[0.2em]">{repo.stargazers_count} STARS</span>
                 </div>
               </div>
             </div>
 
             <div className="md:max-w-sm lg:max-w-md">
               <p className="text-[10px] md:text-[11px] font-medium uppercase tracking-tight text-white/30 leading-snug group-hover:text-white/70 transition-colors">
-                {repo.description || "Technical documentation for this node is currently encrypted or pending public clearance."}
+                {repo.description || "Documentation, releases, and deployments available inside."}
               </p>
             </div>
 
@@ -113,7 +113,7 @@ const ProjectCatalogue: React.FC<ProjectCatalogueProps> = ({ repoPaths, accentCo
       )) : (
         <div className="py-20 text-center">
           <p className="text-[10px] font-mono text-white/20 uppercase tracking-widest italic">
-            [!] NO_ACTIVE_NODES_IN_SECTOR
+            No repositories listed in this section.
           </p>
         </div>
       )}

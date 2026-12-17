@@ -120,13 +120,13 @@ const TOOLS = [
     type: "function",
     function: {
       name: "github_read",
-      description: "Read a file or directory from any public GitHub repository via the GitHub Contents API.",
+      description: "Read Markdown files or folders inside the docs/ directory of a GitHub repository.",
       parameters: {
         type: "object",
         properties: {
           owner: { type: "string" },
           repo: { type: "string" },
-          path: { type: "string", description: "File or dir path inside the repo; empty for repo root" }
+          path: { type: "string", description: "Path inside the docs/ directory (defaults to 'docs')" }
         },
         required: ["owner", "repo"]
       }
@@ -229,8 +229,9 @@ const TerminalOverlay: React.FC<TerminalOverlayProps> = ({ isOpen, onClose }) =>
         const res = await fetch("/api/ipfs/catalog", { method: "POST", headers: {"Content-Type": "application/json"}, body: "{}" });
         return JSON.stringify(await res.json());
       } else if (name === "github_read") {
-        const { owner, repo, path = "" } = args;
-        const res = await fetch(`/api/github/contents/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}?path=${encodeURIComponent(path)}`);
+        const { owner, repo, path = "docs" } = args;
+        const safeSubpath = typeof path === "string" && path.trim() ? path.trim() : "docs";
+        const res = await fetch(`/api/github/contents/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}?path=${encodeURIComponent(safeSubpath)}`);
         const j = await res.json();
         // Down-select big directory listings / file payloads for the model
         if (Array.isArray(j)) {

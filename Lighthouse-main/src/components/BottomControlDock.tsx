@@ -57,6 +57,9 @@ interface BottomControlDockProps {
   galacticHelixActive: boolean;
   onToggleGalacticHelix: () => void;
   onEnterEarthSurface?: () => void;
+  authUserEmail?: string | null;
+  onSignIn?: () => void;
+  onSignOut?: () => void;
 }
 
 const SCALE_PRESETS: Array<{ label: string; logD: number }> = [
@@ -108,6 +111,9 @@ export function BottomControlDock({
   galacticHelixActive,
   onToggleGalacticHelix,
   onEnterEarthSurface,
+  authUserEmail,
+  onSignIn,
+  onSignOut,
 }: BottomControlDockProps) {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const swipeStartY = useRef<number | null>(null);
@@ -373,6 +379,35 @@ export function BottomControlDock({
               className="cosmic-slider w-full"
             />
           </div>
+
+          {/* Discreet Optional Account Control */}
+          {(onSignIn || onSignOut) && (
+            <div className="space-y-1.5 pt-3 border-t border-white/10 text-[11px] text-slate-300">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-400">Account (Optional)</span>
+                {authUserEmail ? (
+                  <button
+                    type="button"
+                    onClick={onSignOut}
+                    className="px-2.5 py-1 bg-white/[0.06] hover:bg-white/12 rounded border border-white/10 text-slate-200 cursor-pointer"
+                  >
+                    Sign out
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={onSignIn}
+                    className="px-2.5 py-1 bg-white/[0.06] hover:bg-white/12 rounded border border-white/10 text-slate-200 cursor-pointer"
+                  >
+                    Sign in
+                  </button>
+                )}
+              </div>
+              {authUserEmail && (
+                <div className="text-[10px] font-mono text-slate-500 truncate">{authUserEmail}</div>
+              )}
+            </div>
+          )}
         </div>
       )}
 
@@ -490,7 +525,7 @@ export function BottomControlDock({
               type="button"
               onClick={onEnterEarthSurface}
               className="min-h-[34px] sm:min-h-[30px] flex items-center gap-1.5 px-2.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/40 text-emerald-200 text-[11px] font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer touch-manipulation"
-              title="Launch Earth 3D Topographic Globe & Street View"
+              title="Launch Earth 3D Globe & Street View (or zoom within 200,000 km)"
             >
               <Globe2 className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
               <span className="hidden xs:inline">Earth 3D</span>

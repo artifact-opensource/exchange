@@ -1,4 +1,5 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { User } from 'firebase/auth';
 import type {
   AgentFocusDomain,
   CatalogObject,
@@ -23,6 +24,13 @@ import {
   retrieveRagMatches,
 } from './rag/similarityEngine';
 import { planStarTravel } from './rag/starTravel';
+import {
+  getAuthIdToken,
+  isAuthorizedMaintainer,
+  signInWithGooglePopup,
+  signOutMaintainer,
+  subscribeAuth,
+} from './lib/firebaseAuth';
 import { ObservatoryHud, type WorkbenchTab } from './components/ObservatoryHud';
 import { BottomControlDock } from './components/BottomControlDock';
 import { WorkbenchDrawer } from './components/WorkbenchDrawer';
@@ -73,6 +81,8 @@ export default function App({ onScrollToOverview }: { onScrollToOverview?: () =>
   const [motionBlur, setMotionBlur] = useState<number>(0.0);
   const [galacticHelixActive, setGalacticHelixActive] = useState<boolean>(false);
   const [earthSurfaceOpen, setEarthSurfaceOpen] = useState<boolean>(false);
+  const [earthDissolveProgress, setEarthDissolveProgress] = useState<number>(0);
+  const [authUser, setAuthUser] = useState<User | null>(null);
 
   useEffect(() => {
     const timer = setInterval(() => {
@@ -125,7 +135,19 @@ export default function App({ onScrollToOverview }: { onScrollToOverview?: () =>
   const focusedObjectRef = useRef(focusedObject);
   focusedObjectRef.current = focusedObject;
 
-  const canAccessDocs = false;
+  const canAccessDocs = useMemo(() => isAuthorizedMaintainer(authUser), [authUser]);
+
+  useEffect(() => {
+    return subscribeAuth((user) => {
+      setAuthUser(user);
+    });
+  }, []);
+
+  useEffect(() => {
+    if (activeTab === 'docs' && !canAccessDocs) {
+      setActiveTab(null);
+    }
+  }, [activeTab, canAccessDocs]);
 
   const handleSelectTab = useCallback((tab: WorkbenchTab) => {
     if (tab === 'docs' && !canAccessDocs) {
@@ -134,6 +156,23 @@ export default function App({ onScrollToOverview }: { onScrollToOverview?: () =>
     }
     setActiveTab(tab);
   }, [canAccessDocs]);
+
+  const handleSignIn = useCallback(async () => {
+    try {
+      await signInWithGooglePopup();
+    } catch {
+      // User dismissed or auth blocked gracefully
+    }
+  }, []);
+
+  const handleSignOut = useCallback(async () => {
+    try {
+      await signOutMaintainer();
+      setActiveTab((prev) => (prev === 'docs' ? null : prev));
+    } catch {
+      // Non-fatal
+    }
+  }, []);
 
   const dbStats = useMemo(
     () => IndexedDbRagStore.computeStats(catalog, vectors, dossiers),
@@ -177,7 +216,11 @@ export default function App({ onScrollToOverview }: { onScrollToOverview?: () =>
         setLogD(tick.logD);
       },
       onContextLost: (lost) => setContextLost(lost),
-      onEnterEarthSurface: () => setEarthSurfaceOpen(true),
+      onEnterEarthSurface: () => {
+        setEarthDissolveProgress(1);
+        setEarthSurfaceOpen(true);
+      },
+      onEarthDissolveProgress: (progress) => setEarthDissolveProgress(progress),
     });
 
     engineRef.current = engine;
@@ -914,19 +957,25 @@ export default function App({ onScrollToOverview }: { onScrollToOverview?: () =>
         </div>
       )}
 
-      {/* Lazy-Loaded Interactive 3D Earth Topographic Globe & 360° Street View */}
-      {earthSurfaceOpen && (
+      {/* Lazy-Loaded Interactive 3D Earth Topographic Globe & 360° Street View (dissolves cleanly in from 460k -> 200k km) */}
+      {(earthSurfaceOpen || earthDissolveProgress > 0.03) && (
         <Suspense
           fallback={
-            <div className="fixed inset-0 z-[190] bg-[#030303] flex flex-col items-center justify-center gap-3 text-slate-300 text-xs font-mono">
-              <div className="w-8 h-8 rounded-full border-2 border-emerald-400/30 border-t-emerald-400 animate-spin" />
-              <span>Entering Earth Orbital Descent &amp; Terrain Survey...</span>
-            </div>
+            earthSurfaceOpen ? (
+              <div className="fixed inset-0 z-[190] bg-black flex flex-col items-center justify-center gap-3 text-slate-300 text-xs font-mono">
+                <div className="w-8 h-8 rounded-full border-2 border-emerald-400/30 border-t-emerald-400 animate-spin" />
+                <span>Entering Earth Orbital Descent &amp; Terrain Survey...</span>
+              </div>
+            ) : null
           }
         >
           <EarthStreetViewer
+            interactive={earthSurfaceOpen}
+            dissolveProgress={earthSurfaceOpen ? 1 : earthDissolveProgress}
+            simTimeYears={telemetry?.simTimeYears}
             onBackToSpace={() => {
               setEarthSurfaceOpen(false);
+              setEarthDissolveProgress(0);
               engineRef.current?.exitEarthSurface();
             }}
           />
@@ -1010,6 +1059,7 @@ export default function App({ onScrollToOverview }: { onScrollToOverview?: () =>
         onUpdateCronConfig={handleUpdateCronConfig}
         onRunCronNow={handleRunCronNow}
         canAccessDocs={canAccessDocs}
+        getIdToken={getAuthIdToken}
       />
 
       {/* Whisper-Thin Bottom Scrubber & Tucked Simulation Popover */}
@@ -1128,8 +1178,12 @@ export default function App({ onScrollToOverview }: { onScrollToOverview?: () =>
         }}
         onEnterEarthSurface={() => {
           engineRef.current?.enterEarthSurface();
+          setEarthDissolveProgress(1);
           setEarthSurfaceOpen(true);
         }}
+        authUserEmail={authUser?.email ?? null}
+        onSignIn={handleSignIn}
+        onSignOut={handleSignOut}
       />
     </div>
   );

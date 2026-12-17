@@ -49,6 +49,10 @@ const CAMERA_K = 3.0;
 const OBSERVABLE_HORIZON_LY = 4.65e10;
 const MIN_LOG_D = -10.2;
 const MAX_LOG_D = 11.2;
+export const EARTH_TRANSITION_KM = 200_000;
+export const EARTH_DISSOLVE_START_KM = 460_000;
+const EARTH_MIN_LOG_D = Math.log10(EARTH_TRANSITION_KM * KM_IN_AU * AU_IN_LY);
+const EARTH_DISSOLVE_START_LOG_D = Math.log10(EARTH_DISSOLVE_START_KM * KM_IN_AU * AU_IN_LY);
 const PIXEL_RADIUS_FACTOR = 0.5 / Math.tan(THREE.MathUtils.degToRad(21));
 
 // Sol's ~60.2 deg Galactic Apex trajectory vector through the Milky Way (XZ ecliptic plane, +Y ecliptic north)
@@ -111,6 +115,7 @@ export interface EngineCallbacks {
   onTelemetry: (tick: EngineTelemetryTick) => void;
   onContextLost?: (lost: boolean) => void;
   onEnterEarthSurface?: () => void;
+  onEarthDissolveProgress?: (progress: number) => void;
 }
 
 interface ScaleLayer {
@@ -287,6 +292,7 @@ export class UniverseEngine {
   private solarFocusAu = new THREE.Vector3();
   private lastEarthSurfaceTriggerAt = 0;
   private earthSurfaceCooldownUntil = 0;
+  private lastEarthDissolveEmitted = 0;
   private flightAnim: {
     startPos: THREE.Vector3;
     targetId: string;
@@ -1948,6 +1954,9 @@ export class UniverseEngine {
       const rLy = getObjectRadiusAu(obj) * AU_IN_LY;
       return THREE.MathUtils.clamp(Math.log10(rLy * 5.41), MIN_LOG_D, MAX_LOG_D - 1);
     }
+    if (id === 'sol-earth') {
+      return EARTH_MIN_LOG_D;
+    }
     if (
       obj.category === 'planet' ||
       obj.category === 'dwarf_planet' ||
@@ -2133,8 +2142,10 @@ export class UniverseEngine {
     this.computeFocusVectorLy(_focusTarget);
     _focusCurrent.copy(_focusTarget);
     const minSafe = this.getMinSafeLogD('sol-earth');
-    this.logD = Math.max(minSafe + 0.55, -8.05);
-    this.targetLogD = Math.max(minSafe + 0.48, -8.15);
+    this.logD = minSafe + 0.44;
+    this.targetLogD = minSafe + 0.50;
+    this.lastEarthDissolveEmitted = 0;
+    this.callbacks.onEarthDissolveProgress?.(0);
   }
 
   public setLogScale(val: number): void {
@@ -2549,6 +2560,21 @@ export class UniverseEngine {
     this.logD = THREE.MathUtils.clamp(this.logD, minSafeLogD, MAX_LOG_D);
     this.yaw = THREE.MathUtils.damp(this.yaw, this.targetYaw, 11, dt);
     this.pitch = THREE.MathUtils.damp(this.pitch, this.targetPitch, 11, dt);
+
+    // Emit smooth dissolve progress between 460,000 km and 200,000 km when focusing Earth
+    let nextDissolve = 0;
+    if (this.focusedId === 'sol-earth') {
+      const span = Math.max(0.05, EARTH_DISSOLVE_START_LOG_D - EARTH_MIN_LOG_D);
+      const raw = THREE.MathUtils.clamp((EARTH_DISSOLVE_START_LOG_D - this.logD) / span, 0, 1);
+      nextDissolve = raw * raw * (3 - 2 * raw);
+      if (this.logD <= EARTH_MIN_LOG_D + 0.008 && now >= this.earthSurfaceCooldownUntil) {
+        this.maybeTriggerEarthSurface();
+      }
+    }
+    if (Math.abs(nextDissolve - this.lastEarthDissolveEmitted) > 0.004 || (nextDissolve === 0 && this.lastEarthDissolveEmitted !== 0)) {
+      this.lastEarthDissolveEmitted = nextDissolve;
+      this.callbacks.onEarthDissolveProgress?.(nextDissolve);
+    }
 
     const D = Math.pow(10, this.logD);
     const viewAu = D / AU_IN_LY;

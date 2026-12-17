@@ -20,6 +20,9 @@ import {
   readSafeDocFile,
   type SemVerBumpLevel,
 } from './server/docsAutomation.ts';
+import { requireMaintainerAuth } from './server/docsAuthMiddleware.ts';
+
+const ALLOWED_BUMPS = new Set<SemVerBumpLevel>(['none', 'auto', 'patch', 'minor', 'major']);
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -368,9 +371,96 @@ async function startServer() {
     }
   });
 
-  // 6. Automated Documentation Audit, Gap-Filling & SemVer Versioning Routes (Strict Admin Auth Required)
-  app.use('/api/docs', (_req, res) => {
-    res.status(401).json({ error: 'Unauthorized: admin sign-in required.' });
+  // 6. Automated Documentation Audit, Gap-Filling & SemVer Versioning Routes (Strict Maintainer Auth Required)
+  app.use('/api/docs', requireMaintainerAuth);
+
+  app.get('/api/docs/status', (_req, res) => {
+    try {
+      const report = analyzeDocumentationGaps();
+      res.json({ ...report, scheduler: docsAutomationScheduler.getStatus() });
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Failed to inspect documentation status.' });
+    }
+  });
+
+  app.get('/api/docs/file', (req, res) => {
+    try {
+      const relPath = String(req.query.path || '').trim();
+      if (!relPath) {
+        res.status(400).json({ error: 'Document path is required.' });
+        return;
+      }
+      res.json(readSafeDocFile(relPath));
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Unable to read document.';
+      res.status(/not found|exist/i.test(message) ? 404 : 400).json({ error: message });
+    }
+  });
+
+  app.post('/api/docs/scan', (_req, res) => {
+    try {
+      const report = analyzeDocumentationGaps();
+      res.json({ ...report, scheduler: docsAutomationScheduler.getStatus() });
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Documentation scan failed.' });
+    }
+  });
+
+  app.post('/api/docs/sync', async (req, res) => {
+    try {
+      const rawBump = req.body?.bumpVersion;
+      const bumpVersion =
+        typeof rawBump === 'string' && ALLOWED_BUMPS.has(rawBump as SemVerBumpLevel)
+          ? (rawBump as SemVerBumpLevel)
+          : 'none';
+      const summary = typeof req.body?.summary === 'string' ? req.body.summary.slice(0, 400) : undefined;
+      const result = await autoFillDocumentationGaps({ bumpVersion, summary });
+      res.json({
+        ...result,
+        audit: { ...result.audit, scheduler: docsAutomationScheduler.getStatus() },
+        scheduler: docsAutomationScheduler.getStatus(),
+      });
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Documentation sync failed.' });
+    }
+  });
+
+  app.post('/api/docs/bump', (req, res) => {
+    try {
+      const rawLevel = String(req.body?.level || 'patch') as SemVerBumpLevel;
+      const level: Exclude<SemVerBumpLevel, 'none'> =
+        rawLevel !== 'none' && ALLOWED_BUMPS.has(rawLevel) ? rawLevel : 'patch';
+      const notes =
+        typeof req.body?.notes === 'string'
+          ? req.body.notes.trim().slice(0, 400)
+          : Array.isArray(req.body?.notes)
+          ? req.body.notes.map(String).join('; ').slice(0, 400)
+          : undefined;
+      const bump = bumpVersionAndChangelog(level, notes);
+      const report = analyzeDocumentationGaps();
+      res.json({
+        ...bump,
+        audit: { ...report, scheduler: docsAutomationScheduler.getStatus() },
+        scheduler: docsAutomationScheduler.getStatus(),
+      });
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Version bump failed.' });
+    }
+  });
+
+  app.post('/api/docs/config', (req, res) => {
+    try {
+      const enabled = typeof req.body?.enabled === 'boolean' ? req.body.enabled : undefined;
+      const intervalHours =
+        typeof req.body?.intervalHours === 'number' && Number.isFinite(req.body.intervalHours)
+          ? req.body.intervalHours
+          : undefined;
+      const autoBump = typeof req.body?.autoBump === 'boolean' ? req.body.autoBump : undefined;
+      const scheduler = docsAutomationScheduler.configure({ enabled, intervalHours, autoBump });
+      res.json({ scheduler });
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Scheduler config update failed.' });
+    }
   });
 
   // Frontend serving: Vite dev middleware in development, static dist/ in production

@@ -1,0 +1,49 @@
+{
+  "entities": {
+    "MaintainerNote": {
+      "title": "MaintainerNote",
+      "description": "Private documentation note authored by an allowlisted Artifact Virtual maintainer.",
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160,
+          "description": "Short note title"
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000,
+          "description": "Note body"
+        },
+        "authorId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Creator Firebase UID"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Creation timestamp"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last update timestamp"
+        }
+      },
+      "required": ["title", "summary", "authorId", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/maintainerNotes/{noteId}": {
+      "schema": {
+        "$ref": "#/entities/MaintainerNote"
+      },
+      "description": "Maintainer-only private documentation notes locked to verified allowlisted maintainer accounts."
+    }
+  }
+}

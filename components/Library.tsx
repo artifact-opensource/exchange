@@ -5,6 +5,7 @@ import { motion, AnimatePresence } from 'motion/react'
 import { RESEARCH_CATALOG, CATEGORY_LABELS, CATEGORY_COLORS, ResearchCategory } from '@/lib/research-data'
 import { initDB, buildFullIndex, search as searchIndex, getRelated, IndexedResearchItem } from '@/lib/research-index'
 import MorphX from './MorphX'
+import ReactMarkdown from 'react-markdown'
 
 /* Simple file icon component */
 function FileIcon({ color = '#fff' }: { color?: string }) {
@@ -16,8 +17,6 @@ function FileIcon({ color = '#fff' }: { color?: string }) {
     </svg>
   )
 }
-
-import ReactMarkdown from 'react-markdown'
 
 /* Slide-over native Markdown paper previewer (read-only) */
 function PaperOverlay({ item, related, onClose }: { item: IndexedResearchItem; related: IndexedResearchItem[]; onClose: () => void }) {

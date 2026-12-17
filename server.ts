@@ -25,6 +25,7 @@ import {
   readSafeDocFile,
   type SemVerBumpLevel,
 } from "./Lighthouse-main/server/docsAutomation.ts";
+import { requireMaintainerAuth } from "./Lighthouse-main/server/docsAuthMiddleware.ts";
 
 const LIGHTHOUSE_ALLOWED_DOMAINS = new Set<AgentFocusDomain>([
   "auto_balance",
@@ -172,6 +173,15 @@ async function startServer() {
     }
   };
 
+  const isSafeDocsPath = (rawPath: string): string | null => {
+    const clean = rawPath.replace(/\\/g, "/").replace(/^\/+|\/+$/g, "");
+    if (!clean || clean.includes("..")) return null;
+    if (clean === "docs" || clean.startsWith("docs/")) return clean;
+    return null;
+  };
+
+  const isMarkdownFilename = (name: string) => /\.(md|mdx)$/i.test(name);
+
   app.get("/api/github/repo/:owner/:repo", async (req, res) => {
     const { owner, repo } = req.params;
     const cacheKey = `${owner}/${repo}`.toLowerCase();
@@ -181,28 +191,27 @@ async function startServer() {
       return res.json(cached.data);
     }
 
-    const pat = process.env.GITHUB_TOKEN || process.env.GITHUB_PAT;
-
     try {
-      const response = await fetch(
-        `https://api.github.com/repos/${owner}/${repo}`,
-        {
-          headers: pat
-            ? {
-                Authorization: `token ${pat}`,
-                Accept: "application/vnd.github.v3+json",
-              }
-            : { Accept: "application/vnd.github.v3+json" },
-        },
-      );
+      const response = await fetch(`https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`, {
+        headers: githubHeaders(),
+      });
 
       if (response.ok) {
-        const data = await response.json();
-        serverRepoCache.set(cacheKey, { data, timestamp: Date.now() });
-        return res.json(data);
+        const raw = await response.json();
+        const safe = {
+          name: raw.name,
+          full_name: raw.full_name,
+          description: raw.description,
+          html_url: raw.html_url,
+          stargazers_count: raw.stargazers_count,
+          language: raw.language,
+          default_branch: raw.default_branch,
+          updated_at: raw.updated_at,
+        };
+        serverRepoCache.set(cacheKey, { data: safe, timestamp: Date.now() });
+        return res.json(safe);
       }
 
-      // If rate limited or not found, check fallback or cached
       if (cached) return res.json(cached.data);
       const fallback = FALLBACK_REPOS[cacheKey] || {
         name: repo,
@@ -227,61 +236,242 @@ async function startServer() {
     }
   });
 
-  app.get("/api/github/contents/:owner/:repo", async (req, res) => {
+  app.get("/api/github/docs/:owner/:repo", async (req, res) => {
     const { owner, repo } = req.params;
-    const pathParam = (req.query.path as string) || "";
-    const cacheKey = `${owner}/${repo}:${pathParam}`.toLowerCase();
+    const cacheKey = `docs-list:${owner}/${repo}`.toLowerCase();
     const cached = serverContentsCache.get(cacheKey);
-
     if (cached && Date.now() - cached.timestamp < GITHUB_CACHE_TTL) {
       return res.json(cached.data);
     }
 
-    const pat = process.env.GITHUB_TOKEN || process.env.GITHUB_PAT;
+    const collectDocs = async (dirPath: string): Promise<Array<{ name: string; path: string; sha?: string; size?: number; html_url?: string }>> => {
+      const resp = await fetch(
+        `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/contents/${dirPath}`,
+        { headers: githubHeaders() }
+      );
+      if (resp.status === 404) return [];
+      if (!resp.ok) throw new Error(`GitHub docs fetch failed (${resp.status})`);
+      const items = await resp.json();
+      if (!Array.isArray(items)) return [];
+
+      const out: Array<{ name: string; path: string; sha?: string; size?: number; html_url?: string }> = [];
+      for (const item of items) {
+        if (item?.type === "file" && isMarkdownFilename(item.name || "")) {
+          out.push({
+            name: item.name,
+            path: item.path,
+            sha: item.sha,
+            size: item.size,
+            html_url: item.html_url,
+          });
+        } else if (item?.type === "dir" && typeof item.path === "string" && isSafeDocsPath(item.path)) {
+          const nested = await collectDocs(item.path);
+          out.push(...nested);
+        }
+      }
+      return out;
+    };
+
+    try {
+      const files = await collectDocs("docs");
+      serverContentsCache.set(cacheKey, { data: files, timestamp: Date.now() });
+      return res.json(files);
+    } catch {
+      if (cached) return res.json(cached.data);
+      return res.json([]);
+    }
+  });
+
+  app.get("/api/github/releases/:owner/:repo", async (req, res) => {
+    const { owner, repo } = req.params;
+    const cacheKey = `releases:${owner}/${repo}`.toLowerCase();
+    const cached = serverContentsCache.get(cacheKey);
+    if (cached && Date.now() - cached.timestamp < GITHUB_CACHE_TTL) {
+      return res.json(cached.data);
+    }
+
+    try {
+      const resp = await fetch(
+        `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/releases?per_page=20`,
+        { headers: githubHeaders() }
+      );
+      if (resp.status === 404) {
+        return res.json([]);
+      }
+      if (!resp.ok) {
+        if (cached) return res.json(cached.data);
+        return res.json([]);
+      }
+      const raw = await resp.json();
+      const releases = Array.isArray(raw)
+        ? raw.map((r: any) => ({
+            id: r.id,
+            tag_name: r.tag_name,
+            name: r.name || r.tag_name,
+            body: r.body || "",
+            published_at: r.published_at || r.created_at || "",
+            prerelease: Boolean(r.prerelease),
+            draft: Boolean(r.draft),
+            html_url: r.html_url,
+            author: r.author ? { login: r.author.login, avatar_url: r.author.avatar_url } : undefined,
+            assets: Array.isArray(r.assets)
+              ? r.assets.map((a: any) => ({
+                  id: a.id,
+                  name: a.name,
+                  size: a.size,
+                  download_count: a.download_count,
+                  browser_download_url: a.browser_download_url,
+                }))
+              : [],
+          }))
+        : [];
+      serverContentsCache.set(cacheKey, { data: releases, timestamp: Date.now() });
+      return res.json(releases);
+    } catch {
+      if (cached) return res.json(cached.data);
+      return res.json([]);
+    }
+  });
+
+  app.get("/api/github/deployments/:owner/:repo", async (req, res) => {
+    const { owner, repo } = req.params;
+    const cacheKey = `deployments:${owner}/${repo}`.toLowerCase();
+    const cached = serverContentsCache.get(cacheKey);
+    if (cached && Date.now() - cached.timestamp < GITHUB_CACHE_TTL) {
+      return res.json(cached.data);
+    }
+
+    try {
+      const resp = await fetch(
+        `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/deployments?per_page=15`,
+        { headers: githubHeaders() }
+      );
+      if (resp.status === 404 || !resp.ok) {
+        if (cached) return res.json(cached.data);
+        return res.json([]);
+      }
+      const rawDeps = await resp.json();
+      if (!Array.isArray(rawDeps)) return res.json([]);
+
+      const enriched = await Promise.all(
+        rawDeps.slice(0, 12).map(async (d: any) => {
+          let state = "unknown";
+          let environmentUrl: string | undefined;
+          let logUrl: string | undefined;
+          let statusDesc: string | undefined;
+          try {
+            const stResp = await fetch(
+              `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/deployments/${d.id}/statuses?per_page=1`,
+              { headers: githubHeaders() }
+            );
+            if (stResp.ok) {
+              const sts = await stResp.json();
+              if (Array.isArray(sts) && sts[0]) {
+                state = sts[0].state || state;
+                environmentUrl = sts[0].environment_url || undefined;
+                logUrl = sts[0].log_url || undefined;
+                statusDesc = sts[0].description || undefined;
+              }
+            }
+          } catch {
+            // Keep default unknown status cleanly
+          }
+          return {
+            id: d.id,
+            environment: d.environment || "production",
+            ref: d.ref || "main",
+            sha: typeof d.sha === "string" ? d.sha.slice(0, 7) : "",
+            description: statusDesc || d.description || "",
+            created_at: d.created_at || "",
+            updated_at: d.updated_at || d.created_at || "",
+            state,
+            environment_url: environmentUrl,
+            log_url: logUrl,
+            creator: d.creator ? { login: d.creator.login, avatar_url: d.creator.avatar_url } : undefined,
+          };
+        })
+      );
+      serverContentsCache.set(cacheKey, { data: enriched, timestamp: Date.now() });
+      return res.json(enriched);
+    } catch {
+      if (cached) return res.json(cached.data);
+      return res.json([]);
+    }
+  });
+
+  app.get("/api/github/contents/:owner/:repo", async (req, res) => {
+    const { owner, repo } = req.params;
+    const rawPath = String(req.query.path || "");
+    const safePath = isSafeDocsPath(rawPath);
+    if (!safePath) {
+      return res.status(403).json({
+        error: "Access restricted: only Markdown files inside the docs/ folder are exposed.",
+      });
+    }
+
+    const cacheKey = `${owner}/${repo}:${safePath}`.toLowerCase();
+    const cached = serverContentsCache.get(cacheKey);
+    if (cached && Date.now() - cached.timestamp < GITHUB_CACHE_TTL) {
+      return res.json(cached.data);
+    }
 
     try {
       const response = await fetch(
-        `https://api.github.com/repos/${owner}/${repo}/contents/${pathParam}`,
-        {
-          headers: pat
-            ? {
-                Authorization: `token ${pat}`,
-                Accept: "application/vnd.github.v3+json",
-              }
-            : { Accept: "application/vnd.github.v3+json" },
-        },
+        `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/contents/${safePath}`,
+        { headers: githubHeaders() }
       );
 
-      if (response.ok) {
-        const data = await response.json();
-        serverContentsCache.set(cacheKey, { data, timestamp: Date.now() });
-        return res.json(data);
+      if (response.status === 404) {
+        return res.status(404).json({ error: "Document not found inside docs/." });
+      }
+      if (!response.ok) {
+        if (cached) return res.json(cached.data);
+        return res.status(response.status).json({ error: "Unable to read docs/ entry." });
       }
 
-      if (cached) return res.json(cached.data);
-      // Fallback README for project view
-      return res.json([
-        {
-          name: "README.md",
-          path: "README.md",
-          type: "file",
-          size: 256,
-          content: Buffer.from(`# ${repo}\n\nTechnical documentation and architecture specs for ${owner}/${repo}.\n\nSource: https://github.com/${owner}/${repo}`).toString("base64"),
-          encoding: "base64",
-        },
-      ]);
+      const data = await response.json();
+      if (Array.isArray(data)) {
+        const filtered = data
+          .filter(
+            (item: any) =>
+              (item?.type === "file" && isMarkdownFilename(item.name || "")) ||
+              (item?.type === "dir" && typeof item.path === "string" && isSafeDocsPath(item.path))
+          )
+          .map((item: any) => ({
+            name: item.name,
+            path: item.path,
+            type: item.type,
+            sha: item.sha,
+            size: item.size,
+            html_url: item.html_url,
+          }));
+        serverContentsCache.set(cacheKey, { data: filtered, timestamp: Date.now() });
+        return res.json(filtered);
+      }
+
+      if (!isMarkdownFilename(data?.name || safePath)) {
+        return res.status(403).json({
+          error: "Access restricted: only Markdown documentation files (.md/.mdx) inside docs/ can be viewed.",
+        });
+      }
+
+      let markdown = "";
+      if (typeof data?.content === "string" && data?.encoding === "base64") {
+        markdown = Buffer.from(data.content.replace(/\n/g, ""), "base64").toString("utf8");
+      }
+      const docPayload = {
+        name: data.name,
+        path: data.path,
+        sha: data.sha,
+        size: data.size,
+        html_url: data.html_url,
+        markdown,
+      };
+      serverContentsCache.set(cacheKey, { data: docPayload, timestamp: Date.now() });
+      return res.json(docPayload);
     } catch {
       if (cached) return res.json(cached.data);
-      return res.json([
-        {
-          name: "README.md",
-          path: "README.md",
-          type: "file",
-          size: 256,
-          content: Buffer.from(`# ${repo}\n\nTechnical documentation and architecture specs for ${owner}/${repo}.\n\nSource: https://github.com/${owner}/${repo}`).toString("base64"),
-          encoding: "base64",
-        },
-      ]);
+      return res.status(502).json({ error: "Failed to fetch documentation file." });
     }
   });
 
@@ -993,11 +1183,98 @@ async function startServer() {
     }
   });
 
-  // /api/docs/* is strictly restricted to authenticated allowlisted maintainers (default-deny until Firebase Auth is verified).
-  const requireDocsAuth: express.RequestHandler = (_req, res) => {
-    res.status(401).json({ error: "Unauthorized: admin sign-in required." });
-  };
-  app.use("/api/docs", requireDocsAuth);
+  // /api/docs/* is strictly restricted to authenticated allowlisted maintainers (ali.shakil@artifactvirtual.com / ali.shakil@live.com).
+  app.use("/api/docs", requireMaintainerAuth);
+
+  app.get("/api/docs/status", (_req, res) => {
+    try {
+      const report = analyzeDocumentationGaps();
+      res.json({ ...report, scheduler: docsAutomationScheduler.getStatus() });
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : "Failed to inspect documentation status." });
+    }
+  });
+
+  app.get("/api/docs/file", (req, res) => {
+    try {
+      const relPath = String(req.query.path || "").trim();
+      if (!relPath) {
+        return res.status(400).json({ error: "Document path is required." });
+      }
+      const doc = readSafeDocFile(relPath);
+      res.json(doc);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Unable to read document.";
+      const code = /not found|exist/i.test(message) ? 404 : 400;
+      res.status(code).json({ error: message });
+    }
+  });
+
+  app.post("/api/docs/scan", (_req, res) => {
+    try {
+      const report = analyzeDocumentationGaps();
+      res.json({ ...report, scheduler: docsAutomationScheduler.getStatus() });
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : "Documentation scan failed." });
+    }
+  });
+
+  app.post("/api/docs/sync", async (req, res) => {
+    try {
+      const rawBump = req.body?.bumpVersion;
+      const bumpVersion =
+        typeof rawBump === "string" && LIGHTHOUSE_ALLOWED_BUMPS.has(rawBump as SemVerBumpLevel)
+          ? (rawBump as SemVerBumpLevel)
+          : "none";
+      const summary = typeof req.body?.summary === "string" ? req.body.summary.slice(0, 400) : undefined;
+      const result = await autoFillDocumentationGaps({ bumpVersion, summary });
+      res.json({
+        ...result,
+        audit: { ...result.audit, scheduler: docsAutomationScheduler.getStatus() },
+        scheduler: docsAutomationScheduler.getStatus(),
+      });
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : "Documentation sync failed." });
+    }
+  });
+
+  app.post("/api/docs/bump", (req, res) => {
+    try {
+      const rawLevel = String(req.body?.level || "patch") as SemVerBumpLevel;
+      const level: Exclude<SemVerBumpLevel, "none"> =
+        rawLevel !== "none" && LIGHTHOUSE_ALLOWED_BUMPS.has(rawLevel) ? rawLevel : "patch";
+      const notes =
+        typeof req.body?.notes === "string"
+          ? req.body.notes.trim().slice(0, 400)
+          : Array.isArray(req.body?.notes)
+          ? req.body.notes.map(String).join("; ").slice(0, 400)
+          : undefined;
+      const bump = bumpVersionAndChangelog(level, notes);
+      const report = analyzeDocumentationGaps();
+      res.json({
+        ...bump,
+        audit: { ...report, scheduler: docsAutomationScheduler.getStatus() },
+        scheduler: docsAutomationScheduler.getStatus(),
+      });
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : "Version bump failed." });
+    }
+  });
+
+  app.post("/api/docs/config", (req, res) => {
+    try {
+      const enabled = typeof req.body?.enabled === "boolean" ? req.body.enabled : undefined;
+      const intervalHours =
+        typeof req.body?.intervalHours === "number" && Number.isFinite(req.body.intervalHours)
+          ? req.body.intervalHours
+          : undefined;
+      const autoBump = typeof req.body?.autoBump === "boolean" ? req.body.autoBump : undefined;
+      const scheduler = docsAutomationScheduler.configure({ enabled, intervalHours, autoBump });
+      res.json({ scheduler });
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : "Scheduler config update failed." });
+    }
+  });
 
   // Vite middleware for development
   if (process.env.NODE_ENV !== "production") {
